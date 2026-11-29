@@ -950,7 +950,213 @@ renderAttachments = function() {
   });
 };
 
-/* FIN HOP — APERCU HEIC */
+
+/* HOP — CORBEILLE 7 JOURS */
+
+const HOP_TRASH_DAYS = 7;
+
+function hopTrashKey() {
+  return 'hop-trash-' + hopUser.id;
+}
+
+function readHopTrash() {
+  if (!hopUser) return [];
+  return JSON.parse(
+    localStorage.getItem(hopTrashKey()) || '[]'
+  );
+}
+
+function writeHopTrash(items) {
+  if (!hopUser) return;
+  localStorage.setItem(
+    hopTrashKey(),
+    JSON.stringify(items)
+  );
+}
+
+const trashOriginalSave = save;
+
+let trashPreviousTasks = structuredClone(tasks);
+
+save = function() {
+
+  if (hopUser && syncReady) {
+
+    const trash = readHopTrash();
+
+    const activeIds = new Set(
+      tasks.flatMap(
+        t => (t.attachments || []).map(a => a.id)
+      )
+    );
+
+    for (const task of trashPreviousTasks) {
+
+      for (const attachment of task.attachments || []) {
+
+        if (activeIds.has(attachment.id)) continue;
+
+        if (trash.some(x =>
+          x.attachment.id === attachment.id
+        )) continue;
+
+        const removedAt = Date.now();
+
+        trash.push({
+          attachment: structuredClone(attachment),
+          taskId: task.id,
+          taskName: task.name,
+          removedAt: removedAt,
+          expiresAt: removedAt +
+            HOP_TRASH_DAYS * 86400000
+        });
+
+      }
+    }
+
+    writeHopTrash(
+      trash.filter(
+        x => !activeIds.has(x.attachment.id)
+      )
+    );
+
+  }
+
+  trashPreviousTasks = structuredClone(tasks);
+
+  trashOriginalSave();
+
+};
+
+const trashOriginalRenderSettings = renderSettings;
+
+renderSettings = function() {
+
+  trashOriginalRenderSettings();
+
+  if (!hopUser) return;
+
+  const panel = document.createElement('section');
+
+  panel.className = 'settingscard';
+
+  const heading = document.createElement('h2');
+  heading.textContent = 'Corbeille des pièces jointes';
+
+  const description = document.createElement('p');
+  description.className = 'mini';
+  description.textContent =
+    'Restauration possible pendant 7 jours.';
+
+  panel.append(heading, description);
+
+  const items = readHopTrash().filter(
+    x => x.expiresAt > Date.now()
+  );
+
+  if (!items.length) {
+
+    const empty = document.createElement('p');
+    empty.textContent = 'La corbeille est vide.';
+    panel.append(empty);
+
+  }
+
+  for (const item of items) {
+
+    const row = document.createElement('div');
+
+    row.style.cssText =
+      'padding:12px;margin-top:8px;' +
+      'border:1px solid #EBC56B;' +
+      'border-radius:12px;background:#FFF8ED';
+
+    const name = document.createElement('strong');
+    name.textContent = item.attachment.name;
+
+    const details = document.createElement('p');
+    details.className = 'mini';
+
+    details.textContent =
+      item.taskName + ' · ' +
+      Math.ceil(
+        (item.expiresAt - Date.now()) / 86400000
+      ) + ' jour(s) restant(s)';
+
+    const restore = document.createElement('button');
+
+    restore.type = 'button';
+    restore.textContent = 'Restaurer';
+
+    restore.onclick = async () => {
+
+      const task = tasks.find(
+        t => t.id === item.taskId
+      );
+
+      if (!task) {
+
+        notify(
+          'Le Hop ! original a été supprimé.'
+        );
+
+        return;
+
+      }
+
+      try {
+
+        const file = await fileOp(
+          'get', item.attachment.id
+        );
+
+        if (!file) throw new Error();
+
+        change(() => {
+
+          task.attachments = task.attachments || [];
+
+          if (!task.attachments.some(
+            a => a.id === item.attachment.id
+          )) {
+
+            task.attachments.push(
+              structuredClone(item.attachment)
+            );
+
+          }
+
+        }, 'Pièce jointe restaurée');
+
+        writeHopTrash(
+          readHopTrash().filter(
+            x => x.attachment.id !==
+              item.attachment.id
+          )
+        );
+
+        renderSettings();
+
+      } catch (error) {
+
+        notify('Restauration impossible');
+
+      }
+    };
+
+    row.append(name, details, restore);
+
+    panel.append(row);
+
+  }
+
+  $('#main').append(panel);
+
+};
+
+/* FIN HOP — CORBEILLE 7 JOURS */
+
+  /* FIN HOP — APERCU HEIC */
 
 /* FIN HOP — APERCU DES PIECES JOINTES */
 
