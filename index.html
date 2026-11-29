@@ -101,6 +101,221 @@ function hopSession(session){hopUser=session?.user||null;hopGate.style.display=h
 hopAccount.onclick=async()=>{if(!confirm('Se déconnecter de Hop ! sur cet appareil ?'))return;try{const {error}=await hopClient.auth.signOut({scope:'local'});if(error)throw error;hopSession(null)}catch(e){notify('Déconnexion non confirmée. Réessaie.')}};
 hopForm.onsubmit=async e=>{e.preventDefault();if(!hopClient)return;hopSubmit.disabled=true;hopStatus.textContent='Connexion…';try{const {data,error}=await hopClient.auth.signInWithPassword({email:hopForm.elements.email.value.trim(),password:hopForm.elements.password.value});hopForm.elements.password.value='';if(error)throw error;hopSession(data.session)}catch(e){hopStatus.textContent='Connexion impossible. Vérifie tes identifiants et ta connexion Internet.'}finally{hopSubmit.disabled=false}};
 async function hopInitAuth(){hopRetry.hidden=true;hopSubmit.disabled=true;try{const mod=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');hopClient=mod.createClient(HOP_URL,HOP_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'hop-auth-v1'}});hopClient.auth.onAuthStateChange((event,session)=>hopSession(session));const {data,error}=await hopClient.auth.getSession();if(error)throw error;hopSession(data.session);hopSubmit.disabled=false}catch(e){hopStatus.textContent='Service de connexion indisponible. Vérifie Internet puis réessaie.';hopRetry.hidden=false}};
-hopRetry.onclick=hopInitAuth;
+
+/* HOP — SYNCHRONISATION V1 */
+
+let syncRevision = null;
+let syncBusy = false;
+let syncReady = false;
+let syncOwner = null;
+let syncBaseline = null;
+let syncTimer = null;
+
+const syncIndicator = document.createElement('button');
+syncIndicator.type = 'button';
+syncIndicator.textContent = '☁ Non synchronisé';
+syncIndicator.style.cssText =
+  'font-size:12px;padding:7px 10px;color:#1E5675';
+
+document.querySelector('.head .right')
+  .prepend(syncIndicator);
+
+function syncStatus(message, color = '#1E5675') {
+  syncIndicator.textContent = message;
+  syncIndicator.style.color = color;
+}
+
+function syncSnapshot() {
+  return JSON.stringify(tasks);
+}
+
+async function syncHop() {
+  if (!hopClient || !hopUser || syncBusy) return;
+  if (document.getElementById('dlg').open) return;
+
+  const owner = hopUser.id;
+
+  if (syncOwner !== owner) {
+    syncOwner = owner;
+    syncRevision = null;
+    syncReady = false;
+    syncBaseline = null;
+  }
+
+  syncBusy = true;
+  syncStatus('↻ Synchronisation…');
+
+  try {
+    const { data: remote, error: readError } =
+      await hopClient
+        .from('hop_preferences')
+        .select('id, revision, settings')
+        .eq('owner_id', owner)
+        .maybeSingle();
+
+    if (readError) throw readError;
+    if (hopUser?.id !== owner) return;
+
+    const local = syncSnapshot();
+
+    if (!syncReady) {
+      if (remote?.settings?.hopTasks) {
+        const remoteTasks = remote.settings.hopTasks;
+
+        if (!Array.isArray(remoteTasks)) {
+          throw new Error('Données distantes invalides');
+        }
+
+        if (JSON.stringify(remoteTasks) !== local) {
+          localStorage.setItem(
+            'hop-backup-before-sync-' + owner,
+            local
+          );
+
+          const accept = confirm(
+            'Des tâches existent déjà dans Supabase. ' +
+            'Charger ces tâches sur cet appareil ? ' +
+            'Une copie locale sera conservée.'
+          );
+
+          if (!accept) {
+            syncStatus('⚠ Synchronisation suspendue', '#D97706');
+            return;
+          }
+        }
+
+        tasks = structuredClone(remoteTasks);
+        originalLocalSave();
+        render();
+        updateAlerts();
+      } else {
+        const settings = {
+          ...(remote?.settings || {}),
+          hopTasks: JSON.parse(local)
+        };
+
+        let request;
+
+        if (remote) {
+          request = hopClient
+            .from('hop_preferences')
+            .update({ settings })
+            .eq('id', remote.id)
+            .eq('revision', remote.revision);
+        } else {
+          request = hopClient
+            .from('hop_preferences')
+            .insert({ owner_id: owner, settings });
+        }
+
+        const { data: saved, error } =
+          await request.select('revision').single();
+
+        if (error) throw error;
+
+        syncRevision = saved.revision;
+        syncBaseline = local;
+        syncReady = true;
+        syncStatus('☁ Synchronisé', '#16803C');
+        return;
+      }
+
+      syncRevision = remote.revision;
+      syncBaseline = syncSnapshot();
+      syncReady = true;
+      syncStatus('☁ Synchronisé', '#16803C');
+      return;
+    }
+
+    if (!remote) {
+      throw new Error('Enregistrement distant introuvable');
+    }
+
+    const localChanged = local !== syncBaseline;
+    const remoteChanged = remote.revision !== syncRevision;
+
+    if (localChanged && remoteChanged) {
+      localStorage.setItem(
+        'hop-conflict-backup-' + owner,
+        local
+      );
+
+      syncStatus('⚠ Conflit de versions', '#C52D3C');
+      return;
+    }
+
+    if (remoteChanged && !localChanged) {
+      if (!Array.isArray(remote.settings?.hopTasks)) {
+        throw new Error('Données distantes invalides');
+      }
+
+      tasks = structuredClone(remote.settings.hopTasks);
+      originalLocalSave();
+      syncRevision = remote.revision;
+      syncBaseline = syncSnapshot();
+      render();
+      updateAlerts();
+    }
+
+    if (localChanged && !remoteChanged) {
+      const { data: saved, error } = await hopClient
+        .from('hop_preferences')
+        .update({
+          settings: {
+            ...remote.settings,
+            hopTasks: JSON.parse(local)
+          }
+        })
+        .eq('id', remote.id)
+        .eq('revision', syncRevision)
+        .select('revision')
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!saved) {
+        syncStatus('⚠ Conflit de versions', '#C52D3C');
+        return;
+      }
+
+      syncRevision = saved.revision;
+      syncBaseline = local;
+    }
+
+    syncStatus('☁ Synchronisé', '#16803C');
+
+  } catch (error) {
+    console.error('Hop synchronisation:', error);
+    syncStatus('⚠ Non synchronisé', '#C52D3C');
+  } finally {
+    syncBusy = false;
+  }
+}
+
+const originalLocalSave = save;
+
+save = function () {
+  originalLocalSave();
+
+  clearTimeout(syncTimer);
+
+  syncTimer = setTimeout(() => {
+    syncHop();
+  }, 800);
+};
+
+syncIndicator.onclick = syncHop;
+
+setInterval(syncHop, 15000);
+
+window.addEventListener('online', syncHop);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncHop();
+});
+
+/* FIN HOP — SYNCHRONISATION V1 */
+
+  hopRetry.onclick=hopInitAuth;
 hopInitAuth();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateAlerts()});</script><div role="note" style="position:fixed;bottom:0;left:0;right:0;z-index:9999;background:#fff8ed;color:#1e5675;text-align:center;padding:3px 8px;font:11px system-ui;pointer-events:none">Version test · connexion Supabase · données encore locales</div></body></html>
