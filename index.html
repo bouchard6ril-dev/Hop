@@ -315,18 +315,13 @@ document.addEventListener('visibilitychange', () => {
 });
 
 
-/* HOP — SYNCHRONISATION DES PARAMÈTRES */
+/* HOP — SYNCHRONISATION DES PARAMÈTRES V2 */
 
-const previousSnapshot = syncSnapshot;
-
-syncSnapshot = function () {
-  return previousSnapshot();
-};
-
-let settingsBusy = false;
 let settingsOwner = null;
 let settingsBaseline = null;
-let settingsRevision = null;
+let settingsTimer = null;
+let settingsProblem = '';
+let settingsApplying = false;
 
 function settingsSnapshot() {
   return JSON.stringify({
@@ -335,22 +330,52 @@ function settingsSnapshot() {
   });
 }
 
+function settingsCanonical(value) {
+  function normalize(v) {
+    if (Array.isArray(v)) return v.map(normalize);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.keys(v).sort().map(
+          k => [k, normalize(v[k])]
+        )
+      );
+    }
+    return v;
+  }
+  return JSON.stringify(normalize(value));
+}
+
+const previousSyncStatus = syncStatus;
+
+syncStatus = function(message, color) {
+  if (settingsProblem &&
+      message === '☁ Synchronisé') {
+    previousSyncStatus(settingsProblem, '#C52D3C');
+  } else {
+    previousSyncStatus(message, color);
+  }
+};
+
+function scheduleSettings() {
+  if (settingsApplying) return;
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(syncSettings, 1000);
+}
+
 async function syncSettings() {
   if (!hopClient || !hopUser || !syncReady ||
-      syncBusy || settingsBusy) return;
-
-  if (document.getElementById('dlg').open ||
-      view === 'settings') return;
+      syncBusy || document.getElementById('dlg').open) {
+    return;
+  }
 
   const owner = hopUser.id;
 
   if (settingsOwner !== owner) {
     settingsOwner = owner;
     settingsBaseline = null;
-    settingsRevision = null;
+    settingsProblem = '';
   }
 
-  settingsBusy = true;
   syncBusy = true;
 
   try {
@@ -363,51 +388,59 @@ async function syncSettings() {
     if (error) throw error;
     if (hopUser?.id !== owner) return;
 
-    const local = settingsSnapshot();
+    const local = JSON.parse(settingsSnapshot());
     const remote = row.settings?.hopPreferences;
-    const remoteJSON = remote
-      ? JSON.stringify(remote)
+    const localKey = settingsCanonical(local);
+    const remoteKey = remote
+      ? settingsCanonical(remote)
       : null;
 
+    if (remote &&
+        (!Array.isArray(remote.organizations) ||
+        !['classic', 'immersive'].includes(remote.theme))) {
+      throw new Error('Paramètres distants invalides');
+    }
+
     if (settingsBaseline === null && remote) {
-      localStorage.setItem(
-        'hop-settings-backup-' + owner,
-        local
-      );
+      if (localKey !== remoteKey) {
+        localStorage.setItem(
+          'hop-settings-backup-' + owner,
+          JSON.stringify(local)
+        );
+        applyRemoteSettings(remote);
+      }
 
-      orgs = structuredClone(remote.organizations);
-      setTheme(remote.theme);
-      originalOrgSave();
-      fillOrgs();
-      render();
-
-      settingsBaseline = settingsSnapshot();
-      settingsRevision = remoteJSON;
+      settingsBaseline = remoteKey;
+      settingsProblem = '';
       return;
     }
 
-    const localChanged = local !== settingsBaseline;
-    const remoteChanged = remoteJSON !== settingsRevision;
+    const localChanged = localKey !== settingsBaseline;
+    const remoteChanged = remoteKey !== settingsBaseline;
 
-    if (settingsBaseline !== null &&
-        localChanged && remoteChanged) {
+    if (localKey === remoteKey) {
+      settingsBaseline = localKey;
+      settingsProblem = '';
+      return;
+    }
+
+    if (remote && localChanged && remoteChanged) {
       localStorage.setItem(
         'hop-settings-conflict-' + owner,
-        local
+        JSON.stringify(local)
       );
-      syncStatus('⚠ Conflit de paramètres', '#C52D3C');
+
+      settingsProblem = '⚠ Conflit de paramètres';
+      syncStatus(settingsProblem, '#C52D3C');
       return;
     }
 
-    if (remoteChanged && !localChanged && remote) {
-      orgs = structuredClone(remote.organizations);
-      setTheme(remote.theme);
-      originalOrgSave();
-      fillOrgs();
-      render();
+    if (remote && remoteChanged && !localChanged) {
+      if (view === 'settings') return;
 
-      settingsBaseline = settingsSnapshot();
-      settingsRevision = remoteJSON;
+      applyRemoteSettings(remote);
+      settingsBaseline = remoteKey;
+      settingsProblem = '';
       return;
     }
 
@@ -418,7 +451,7 @@ async function syncSettings() {
           .update({
             settings: {
               ...row.settings,
-              hopPreferences: JSON.parse(local)
+              hopPreferences: local
             }
           })
           .eq('id', row.id)
@@ -427,33 +460,60 @@ async function syncSettings() {
           .maybeSingle();
 
       if (writeError) throw writeError;
-      if (!saved) return;
+
+      if (!saved) {
+        settingsProblem = '⚠ Paramètres en attente';
+        return;
+      }
+
+      if (hopUser?.id !== owner) return;
 
       if (syncRevision === row.revision) {
         syncRevision = saved.revision;
       }
 
-      settingsBaseline = local;
-      settingsRevision = local;
+      settingsBaseline = localKey;
+      settingsProblem = '';
     }
 
   } catch (error) {
     console.error('Hop paramètres:', error);
-    syncStatus('⚠ Paramètres non synchronisés', '#C52D3C');
+    settingsProblem = '⚠ Paramètres non synchronisés';
+    syncStatus(settingsProblem, '#C52D3C');
+
   } finally {
-    settingsBusy = false;
     syncBusy = false;
   }
 }
 
 const originalOrgSave = saveOrgs;
+const originalSetTheme = setTheme;
 
-saveOrgs = function () {
+function applyRemoteSettings(remote) {
+  settingsApplying = true;
+
+  try {
+    orgs = structuredClone(remote.organizations);
+    originalSetTheme(remote.theme);
+    originalOrgSave();
+    fillOrgs();
+    render();
+  } finally {
+    settingsApplying = false;
+  }
+}
+
+saveOrgs = function() {
   originalOrgSave();
-  setTimeout(syncSettings, 1500);
+  scheduleSettings();
 };
 
-setInterval(syncSettings, 10000);
+setTheme = function(value) {
+  originalSetTheme(value);
+  scheduleSettings();
+};
+
+setInterval(syncSettings, 5000);
 
 window.addEventListener('online', syncSettings);
 
@@ -461,7 +521,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) syncSettings();
 });
 
-/* FIN SYNCHRONISATION DES PARAMÈTRES */
+/* FIN SYNCHRONISATION DES PARAMÈTRES V2 */
 
   /* FIN HOP — SYNCHRONISATION V1 */
 
