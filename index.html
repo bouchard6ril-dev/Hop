@@ -684,7 +684,155 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) syncAttachments();
 });
 
-/* FIN SYNCHRONISATION DES PIECES JOINTES V1 */
+
+/* HOP — APERCU DES PIECES JOINTES */
+
+function renderAttachments() {
+  const root = $('#attachrows');
+
+  root.replaceChildren();
+
+  $('#attachcount').textContent = attachDraft.length
+    ? '(' + attachDraft.length + ')'
+    : '';
+
+  for (const item of attachDraft) {
+
+    const row = document.createElement('div');
+    row.className = 'attachment-row';
+    row.style.flexWrap = 'wrap';
+
+    const label = document.createElement('span');
+
+    label.textContent =
+      item.name + ' · ' +
+      Math.ceil(item.size / 1000) + ' Ko';
+
+    label.style.flex = '1 1 150px';
+
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.textContent = '👁 Aperçu';
+    preview.title = 'Consulter le fichier';
+
+    const previewable =
+      item.type === 'application/pdf' ||
+      ['image/jpeg', 'image/png', 'image/gif',
+       'image/webp', 'image/bmp'].includes(item.type);
+
+    preview.onclick = async () => {
+
+      const tab = window.open('about:blank', '_blank');
+
+      if (!tab) {
+        notify('Autorise les fenêtres contextuelles');
+        return;
+      }
+
+      tab.opener = null;
+
+      tab.document.body.textContent =
+        'Chargement du document…';
+
+      try {
+
+        const blob = await fileOp('get', item.id);
+
+        if (!blob) throw new Error();
+
+        const allowed = [
+          'application/pdf',
+          'image/jpeg',
+          'image/png',
+          'image/gif',
+          'image/webp',
+          'image/bmp'
+        ];
+
+        if (!allowed.includes(blob.type)) {
+          throw new Error();
+        }
+
+        const url = URL.createObjectURL(blob);
+
+        tab.location.replace(url);
+
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 300000);
+
+      } catch (error) {
+
+        tab.close();
+        notify('Aperçu indisponible : utilise Télécharger');
+
+      }
+    };
+
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.textContent = '↓';
+    download.title = 'Télécharger';
+    download.setAttribute('aria-label', 'Télécharger');
+
+    download.onclick = async () => {
+
+      try {
+
+        const blob = await fileOp('get', item.id);
+
+        if (!blob) throw new Error();
+
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = item.name;
+        a.click();
+
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 60000);
+
+      } catch (error) {
+
+        notify('Fichier indisponible');
+
+      }
+    };
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.style.color = '#C52D3C';
+    remove.title = 'Supprimer la pièce jointe';
+
+    remove.onclick = () => {
+
+      if (!confirm('Retirer cette pièce jointe ?')) return;
+
+      attachDraft = attachDraft.filter(
+        x => x.id !== item.id
+      );
+
+      renderAttachments();
+
+    };
+
+    row.append(label);
+
+    if (previewable) row.append(preview);
+
+    row.append(download, remove);
+
+    root.append(row);
+
+  }
+}
+
+/* FIN HOP — APERCU DES PIECES JOINTES */
+
+  /* FIN SYNCHRONISATION DES PIECES JOINTES V1 */
 
   /* FIN SYNCHRONISATION DES PARAMÈTRES V2 */
 
