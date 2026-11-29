@@ -294,6 +294,9 @@ async function gInit(force=false){
     if(!probe.calendar_access||!probe.tasklist_access)throw Error('Collections Google inaccessibles');
     gOwner=owner;gAccount=check.email;gReady=true;
     gMessage='Connecté : '+gAccount;
+    const pending=tasks.filter(t=>t.needsGoogleSync&&googleType(t)==='task'&&t.date).map(t=>t.id);
+    if(pending.length){const key='hop-import-sync:'+owner+':'+pending.join(',');
+      if(localStorage.getItem(key)!=='done')gEnqueue(pending).then(ok=>{if(ok)localStorage.setItem(key,'done')});}
   }catch(e){if(hopUser?.id===owner){gReady=false;gMessage='Google : '+e.message}}
   finally{gLoading=false;if(hopUser?.id===owner)gRefresh()}
 }
@@ -328,16 +331,17 @@ async function gSync(id){
   if(result.retry){const again=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,body:gPayload(t,type)});if(again.state!=='synced')throw Error('Synchronisation incomplète')}
 }
 function gEnqueue(ids){
-  if(!gConnected())return;
+  if(!gConnected())return Promise.resolve(false);
   const owner=gOwner;
   gQueue=gQueue.then(async()=>{
-    if(!gConnected()||gOwner!==owner)return;
+    if(!gConnected()||gOwner!==owner)return false;
     for(const id of new Set(ids)){
-      if(!gConnected()||gOwner!==owner)return;
-      try{await gSync(id)}catch(e){gMessage='Synchronisation à vérifier : '+e.message;notify(gMessage);gRefresh();return}
+      if(!gConnected()||gOwner!==owner)return false;
+      try{await gSync(id)}catch(e){gMessage='Synchronisation à vérifier : '+e.message;notify(gMessage);gRefresh();return false}
     }
-    gMessage='Synchronisation réussie · '+gAccount;gRefresh();
-  }).catch(e=>{gMessage=e.message;gRefresh()});
+    gMessage='Synchronisation réussie · '+gAccount;gRefresh();return true;
+  }).catch(e=>{gMessage=e.message;gRefresh();return false});
+  return gQueue;
 }
 function gChanged(before){
   if(!gConnected())return;
