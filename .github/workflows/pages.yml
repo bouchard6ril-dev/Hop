@@ -28,6 +28,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      - name: Release identified stale Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pages/deployments/263b8359d4546f78bdfe4b1e91721dfa64e98501"
+          gh api "$endpoint" --jq '.status' || true
+          gh api --method POST "$endpoint/cancel" --include
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
