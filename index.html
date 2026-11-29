@@ -1448,7 +1448,24 @@ const {data,error}=await hopClient.auth.getSession();if(error||!data.session)thr
 const r=await fetch(HOP_URL+'/functions/v1/'+name,{method:'POST',headers:{apikey:HOP_KEY,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body)});
 const j=await r.json();if(!r.ok)throw Error(typeof j.error==='string'?j.error:'HTTP '+r.status);return j
 }
-async function gdCheck(){status.textContent='Contrôle de la connexion…';try{const j=await gdCall('hop-google-refresh',{action:'check'});status.textContent=j.connected?'Connexion Google et renouvellement validés : '+j.email:'Aucune autorisation enregistrée. Clique sur Autoriser Google.'}catch(e){status.textContent='Test : '+e.message}}
+async function gdCheck(){
+status.textContent='Contrôle de la connexion…';
+try{
+ const j=await gdCall('hop-google-refresh',{action:'check'});
+ if(!j.connected){status.textContent='Aucune autorisation enregistrée. Clique sur Autoriser Google.';return}
+ const state=await gdCall('hop-google-api',{action:'status'});
+ if(state.calendar_id&&state.tasklist_id){status.textContent='Connexion Google, renouvellement et association validés : '+j.email;return}
+ const found=await gdCall('hop-google-api',{action:'discover'});
+ let old={};try{old=JSON.parse(localStorage.getItem('hop-google-v1:'+j.email)||'{}')}catch{}
+ const cal=state.calendar_id||old.cal||(found.calendarDiscovery&&found.calendars.length===1?found.calendars[0].id:null);
+ const list=state.tasklist_id||old.list||(found.lists.length===1?found.lists[0].id:null);
+ if(!cal||!list){status.textContent='Autorisation et renouvellement validés. Association en attente : '+(!cal?'agenda Hop ! non identifié. ':'')+(!list?'liste Hop ! non identifiée.':'')+' Aucune ressource créée.';return}
+ await gdCall('hop-google-api',{action:'bind',calendar_id:cal,tasklist_id:list});
+ const verified=await gdCall('hop-google-api',{action:'status'});
+ if(verified.calendar_id!==cal||verified.tasklist_id!==list)throw Error('Association non confirmée');
+ status.textContent='Connexion Google, renouvellement et association validés : '+j.email;
+}catch(e){status.textContent='Test : '+e.message}
+}
 panel.querySelector('#gdStart').onclick=async()=>{try{status.textContent='Ouverture de Google…';const j=await gdCall('hop-google-start',{});const u=new URL(j.url);if(u.origin!=='https://accounts.google.com')throw Error('Adresse inattendue');location.assign(u.href)}catch(e){status.textContent=e.message}};
 panel.querySelector('#gdCheck').onclick=gdCheck;
 panel.querySelector('#gdClose').onclick=()=>{panel.remove();const u=new URL(location.href);u.searchParams.delete('google');u.searchParams.delete('googleTest');history.replaceState(null,'',u)};
