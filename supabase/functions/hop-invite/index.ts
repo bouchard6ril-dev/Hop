@@ -34,13 +34,14 @@ Deno.serve(async (request: Request) => {
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === identity.user.email?.toLowerCase()) {
       return reply({ error: "invalid_email" }, 400);
     }
-    const { error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
+    const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
     if (error) {
       // Avoid disclosing whether an address already has an account.
       console.error("Hop invitation failed:", error.code || error.message);
       return reply({ error: "invite_failed" }, 400);
     }
-    return reply({ sent: true });
+    if (!data?.properties?.action_link) throw Error("invite_link_missing");
+    return reply({ link: data.properties.action_link });
   } catch (error) {
     console.error("Hop invitation error:", error);
     return reply({ error: "server_error" }, 500);
