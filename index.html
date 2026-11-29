@@ -262,7 +262,7 @@ document.querySelector('.head .right')
   .prepend(syncIndicator);
 
 function syncStatus(message, color = '#1E5675') {
-  syncIndicator.textContent = message.includes('⚠')?'⚠':message.includes('↻')?'↻':message.includes('✓')||message==='Synchronisé'?'✓':'☁';
+  syncIndicator.textContent = message.includes('⚠')?'⚠':message.includes('↻')?'↻':message.includes('✓')||(/synchronisé/i.test(message)&&!/(non synchronisé|suspendue)/i.test(message))?'✓':'☁';
   syncIndicator.setAttribute('aria-label',message+' — toucher pour synchroniser');syncIndicator.title=message;
   syncIndicator.style.color = color;
 }
