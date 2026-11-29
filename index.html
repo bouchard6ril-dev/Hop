@@ -1432,6 +1432,28 @@ document.addEventListener('visibilitychange', () => {
 
   /* FIN HOP — SYNCHRONISATION V1 */
 
+/* HOP GOOGLE OAUTH — diagnostic non destructif */
+const gdQuery=new URLSearchParams(location.search);
+const gdActive=gdQuery.has('google')||gdQuery.get('googleTest')==='1';
+if(gdActive){
+const panel=document.createElement('section');
+panel.style.cssText='position:fixed;inset:auto 12px 12px;z-index:99999;background:#FFF8ED;color:#1E5675;border:1px solid #087F85;border-radius:20px;padding:18px;box-shadow:0 6px 30px #0003;max-width:480px;margin:auto';
+panel.innerHTML='<h2 style="margin:0 0 8px">Hop ! — Test Google</h2><p id="gdStatus" role="status">Connecte-toi à Hop ! pour lancer le test.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="gdStart" type="button" class="primary">Autoriser Google</button><button id="gdCheck" type="button">Vérifier la connexion</button><button id="gdClose" type="button">Fermer</button></div><p style="font-size:12px">Ce test ne crée ni ne modifie de tâche ou de rendez-vous.</p>';
+document.body.append(panel);
+const status=panel.querySelector('#gdStatus');
+async function gdCall(name,body){
+if(!hopClient||!hopUser)throw Error('Connecte-toi à Hop !');
+const {data,error}=await hopClient.auth.getSession();if(error||!data.session)throw Error('Session Hop ! indisponible');
+const r=await fetch(HOP_URL+'/functions/v1/'+name,{method:'POST',headers:{apikey:HOP_KEY,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+const j=await r.json();if(!r.ok)throw Error(typeof j.error==='string'?j.error:'HTTP '+r.status);return j
+}
+async function gdCheck(){status.textContent='Contrôle de la connexion…';try{const j=await gdCall('hop-google-refresh',{action:'check'});status.textContent=j.connected?'Connexion Google et renouvellement validés : '+j.email:'Aucune autorisation enregistrée. Clique sur Autoriser Google.'}catch(e){status.textContent='Test : '+e.message}}
+panel.querySelector('#gdStart').onclick=async()=>{try{status.textContent='Ouverture de Google…';const j=await gdCall('hop-google-start',{});const u=new URL(j.url);if(u.origin!=='https://accounts.google.com')throw Error('Adresse inattendue');location.assign(u.href)}catch(e){status.textContent=e.message}};
+panel.querySelector('#gdCheck').onclick=gdCheck;
+panel.querySelector('#gdClose').onclick=()=>{panel.remove();const u=new URL(location.href);u.searchParams.delete('google');u.searchParams.delete('googleTest');history.replaceState(null,'',u)};
+let gdAttempts=0;const timer=setInterval(()=>{if(hopUser){clearInterval(timer);if(gdQuery.get('google')&&gdQuery.get('google')!=='connected'){status.textContent='Retour Google : '+gdQuery.get('google')+'. Tu peux relancer le test.'}else gdCheck()}else if(++gdAttempts>120)clearInterval(timer)},500);
+}
+
   hopRetry.onclick=hopInitAuth;
 hopInitAuth();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateAlerts()});</script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Hop PWA:',e));}</script></body></html>
