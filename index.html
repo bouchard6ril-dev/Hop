@@ -1435,11 +1435,12 @@ document.addEventListener('visibilitychange', () => {
 /* HOP GOOGLE OAUTH — diagnostic non destructif */
 const gdQuery=new URLSearchParams(location.search);
 const gdActive=gdQuery.has('google')||gdQuery.get('googleTest')==='1';
-if(gdActive){
+function gdOpen(){
+if(document.getElementById('gdPanel'))return;
 const panel=document.createElement('section');
 panel.style.cssText='position:fixed;inset:auto 12px 12px;z-index:99999;background:#FFF8ED;color:#1E5675;border:1px solid #087F85;border-radius:20px;padding:18px;box-shadow:0 6px 30px #0003;max-width:480px;margin:auto';
 panel.innerHTML='<h2 style="margin:0 0 8px">Hop ! — Test Google</h2><p id="gdStatus" role="status">Connecte-toi à Hop ! pour lancer le test.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="gdStart" type="button" class="primary">Autoriser Google</button><button id="gdCheck" type="button">Vérifier la connexion</button><button id="gdClose" type="button">Fermer</button></div><p style="font-size:12px">Ce test ne crée ni ne modifie de tâche ou de rendez-vous.</p>';
-document.body.append(panel);
+panel.id='gdPanel';document.body.append(panel);
 const status=panel.querySelector('#gdStatus');
 async function gdCall(name,body){
 if(!hopClient||!hopUser)throw Error('Connecte-toi à Hop !');
@@ -1454,6 +1455,9 @@ panel.querySelector('#gdClose').onclick=()=>{panel.remove();const u=new URL(loca
 let gdAttempts=0;const timer=setInterval(()=>{if(hopUser){clearInterval(timer);if(gdQuery.get('google')&&gdQuery.get('google')!=='connected'){status.textContent='Retour Google : '+gdQuery.get('google')+'. Tu peux relancer le test.'}else gdCheck()}else if(++gdAttempts>120)clearInterval(timer)},500);
 }
 
+const gdOriginalSettings=renderSettings;
+renderSettings=function(){gdOriginalSettings();const card=document.querySelector('.googlecard');if(card&&!card.querySelector('#gdLaunch')){const btn=document.createElement('button');btn.id='gdLaunch';btn.type='button';btn.textContent='Tester la nouvelle connexion Google';btn.onclick=gdOpen;card.append(btn)}};
+if(gdActive)gdOpen();
   hopRetry.onclick=hopInitAuth;
 hopInitAuth();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateAlerts()});</script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Hop PWA:',e));}</script></body></html>
