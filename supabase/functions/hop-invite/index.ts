@@ -2,6 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 
 const origin = "https://bouchard6ril-dev.github.io";
 const redirectTo = origin + "/Hop/invite.html";
+// Enable only after custom SMTP delivery has been configured and verified.
+const emailEnabled = Deno.env.get("HOP_INVITE_EMAIL_ENABLED") === "true";
 const cors = {
   "Access-Control-Allow-Origin": origin,
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -28,11 +30,19 @@ Deno.serve(async (request: Request) => {
     if (allowedError) throw allowedError;
     if (!allowed) return reply({ error: "forbidden" }, 403);
     const body = await request.json();
-    if (body?.action === "status") return reply({ can_invite: true });
+    if (body?.action === "status") return reply({ can_invite: true, email_enabled: emailEnabled });
     if (body?.action !== "invite") return reply({ error: "invalid_action" }, 400);
     const email = String(body.email || "").trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === identity.user.email?.toLowerCase()) {
       return reply({ error: "invalid_email" }, 400);
+    }
+    if (emailEnabled) {
+      const { error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
+      if (error) {
+        console.error("Hop email invitation failed:", error.code || error.message);
+        return reply({ error: "email_delivery_failed" }, 502);
+      }
+      return reply({ sent: true });
     }
     const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
     if (error) {
