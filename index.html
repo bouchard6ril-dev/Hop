@@ -521,7 +521,172 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) syncSettings();
 });
 
-/* FIN SYNCHRONISATION DES PARAMÈTRES V2 */
+
+/* HOP — SYNCHRONISATION DES PIECES JOINTES V1 */
+
+const HOP_BUCKET = 'hop-attachments';
+const HOP_MAX_FILE = 5000000;
+
+const originalFileOp = fileOp;
+
+function attachmentPath(id, owner) {
+  return owner + '/' + encodeURIComponent(String(id));
+}
+
+fileOp = async function(mode, id, blob) {
+
+  if (mode === 'put') {
+
+    if (!blob || blob.size > HOP_MAX_FILE) {
+      throw new Error('Fichier limité à 5 Mo');
+    }
+
+    // Conserver une copie locale.
+    await originalFileOp('put', id, blob);
+
+    if (!hopClient || !hopUser) {
+      notify('Fichier local : connexion requise pour synchroniser');
+      return;
+    }
+
+    const owner = hopUser.id;
+
+    const { error } = await hopClient.storage
+      .from(HOP_BUCKET)
+      .upload(attachmentPath(id, owner), blob, {
+        contentType: blob.type || 'application/octet-stream',
+        upsert: true
+      });
+
+    if (error) {
+      console.error('Hop pièce jointe:', error);
+      notify('Fichier conservé localement, envoi non confirmé');
+      return;
+    }
+
+    return;
+  }
+
+  if (mode === 'get') {
+
+    // Rechercher d'abord la copie locale.
+    let localFile = null;
+
+    try {
+      localFile = await originalFileOp('get', id);
+    } catch (error) {
+      console.warn('Lecture locale indisponible', error);
+    }
+
+    if (localFile) {
+      return localFile;
+    }
+
+    if (!hopClient || !hopUser) {
+      throw new Error('Connexion requise');
+    }
+
+    const owner = hopUser.id;
+
+    // Télécharger depuis le stockage privé.
+    const { data, error } = await hopClient.storage
+      .from(HOP_BUCKET)
+      .download(attachmentPath(id, owner));
+
+    if (error) throw error;
+
+    if (hopUser?.id !== owner) {
+      throw new Error('Session modifiée');
+    }
+
+    // Mettre en cache sur cet appareil.
+    try {
+      await originalFileOp('put', id, data);
+    } catch (error) {
+      console.warn('Cache local indisponible', error);
+    }
+
+    return data;
+  }
+
+  return originalFileOp(mode, id, blob);
+};
+
+let attachmentsBusy = false;
+
+async function syncAttachments() {
+
+  if (!hopClient || !hopUser || !syncReady ||
+      attachmentsBusy || syncBusy ||
+      !navigator.onLine) return;
+
+  if (document.getElementById('dlg').open) return;
+
+  attachmentsBusy = true;
+
+  const owner = hopUser.id;
+
+  try {
+
+    for (const task of tasks) {
+
+      for (const attachment of task.attachments || []) {
+
+        if (hopUser?.id !== owner) return;
+
+        const path = attachmentPath(attachment.id, owner);
+
+        const localFile = await originalFileOp(
+          'get', attachment.id
+        );
+
+        if (!localFile) continue;
+
+        if (localFile.size > HOP_MAX_FILE) continue;
+
+        const { error } = await hopClient.storage
+          .from(HOP_BUCKET)
+          .upload(path, localFile, {
+            contentType:
+              localFile.type || 'application/octet-stream',
+            upsert: false
+          });
+
+        if (error) {
+
+          const message = String(error.message || '');
+
+          if (!/already exists|duplicate/i.test(message)) {
+            throw error;
+          }
+
+        }
+      }
+    }
+
+  } catch (error) {
+
+    console.error('Hop fichiers:', error);
+    notify('Synchronisation des fichiers non confirmée');
+
+  } finally {
+
+    attachmentsBusy = false;
+
+  }
+}
+
+setInterval(syncAttachments, 30000);
+
+window.addEventListener('online', syncAttachments);
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncAttachments();
+});
+
+/* FIN SYNCHRONISATION DES PIECES JOINTES V1 */
+
+  /* FIN SYNCHRONISATION DES PARAMÈTRES V2 */
 
   /* FIN HOP — SYNCHRONISATION V1 */
 
