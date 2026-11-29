@@ -21,7 +21,7 @@ function weekDays(){let d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-
 function dateSlots(t){return [['date','time','Prévu'],['due','dueTime','Échéance'],['follow','followTime','Relance']].filter(([d])=>t[d]).map(([d,h,l])=>({day:t[d],time:t[h]||'',label:l}))}
 function nextKey(t){return dateSlots(t).map(x=>x.day+'T'+(x.time||'23:59')).sort()[0]||'9999-12-31T23:59'}
 function chronological(a,b){return nextKey(a).localeCompare(nextKey(b))||a.id-b.id}
-function hopCard(t){return `<article class="task ${t.status==='Terminée'?'done':blocked(t)?'block':t.status==='En attente'?'wait':''}"><input aria-label="Terminer ${esc(t.name)}" class="check" type="checkbox" data-check="${t.id}" ${t.status==='Terminée'?'checked':''} ${blocked(t)&&t.status!=='Terminée'?'disabled':''}><div class="body" data-edit="${t.id}"><span class="org orgline">${orgIcon(t.org)}${esc(t.org)}</span><div class="taskname">${esc(t.name)}</div>${density!=='compact'?`<div class="meta">${esc(blocked(t)?'Bloquée · '+(tasks.find(x=>x.id===t.dep)?.name||'Préalable supprimé'):t.status)}${t.date?' · Prévue '+fmt(t.date)+(t.time?' à '+esc(t.time):''):''}${t.due?' · Échéance '+fmt(t.due)+(t.dueTime?' à '+esc(t.dueTime):''):''}${t.follow?' · Relance '+fmt(t.follow)+(t.followTime?' à '+esc(t.followTime):''):''}${googleType(t)!=='none'?' · Google '+(googleType(t)==='task'?'Tasks':'Agenda')+' (simulation)':''}</div>`:''}${t.repeat&&t.repeat!=='none'?'<div class="meta">↻ Récurrent</div>':''}${t.attachments?.length?`<div class="meta">📎 ${t.attachments.length} fichier(s)</div>`:''}${t.subtasks?.length?`<div class="meta">Étapes : ${t.subtasks.filter(x=>x.done).length}/${t.subtasks.length}</div>`:''}${density==='detail'&&t.note?`<div class="meta">${esc(t.note)}</div>`:''}</div><button class="star" data-star="${t.id}" aria-label="Priorité">${t.priority?'★':'☆'}</button><button data-edit="${t.id}" aria-label="Modifier">›</button></article>`}
+function hopCard(t){return `<article class="task ${t.status==='Terminée'?'done':blocked(t)?'block':t.status==='En attente'?'wait':''}"><input aria-label="Terminer ${esc(t.name)}" class="check" type="checkbox" data-check="${t.id}" ${t.status==='Terminée'?'checked':''} ${blocked(t)&&t.status!=='Terminée'?'disabled':''}><div class="body" data-edit="${t.id}"><span class="org orgline">${orgIcon(t.org)}${esc(t.org)}</span><div class="taskname">${esc(t.name)}</div>${density!=='compact'?`<div class="meta">${esc(blocked(t)?'Bloquée · '+(tasks.find(x=>x.id===t.dep)?.name||'Préalable supprimé'):t.status)}${t.date?' · Prévue '+fmt(t.date)+(t.time?' à '+esc(t.time):''):''}${t.due?' · Échéance '+fmt(t.due)+(t.dueTime?' à '+esc(t.dueTime):''):''}${t.follow?' · Relance '+fmt(t.follow)+(t.followTime?' à '+esc(t.followTime):''):''}${googleType(t)!=='none'?' · Google '+(googleType(t)==='task'?'Tasks':'Agenda')+' (lié)':''}</div>`:''}${t.repeat&&t.repeat!=='none'?'<div class="meta">↻ Récurrent</div>':''}${t.attachments?.length?`<div class="meta">📎 ${t.attachments.length} fichier(s)</div>`:''}${t.subtasks?.length?`<div class="meta">Étapes : ${t.subtasks.filter(x=>x.done).length}/${t.subtasks.length}</div>`:''}${density==='detail'&&t.note?`<div class="meta">${esc(t.note)}</div>`:''}</div><button class="star" data-star="${t.id}" aria-label="Priorité">${t.priority?'★':'☆'}</button><button data-edit="${t.id}" aria-label="Modifier">›</button></article>`}
 function weekView(list){let days=weekDays();return `<div class="weeknav"><button data-week="-1" aria-label="Semaine précédente">‹</button><strong>Du ${fmt(days[0])} au ${fmt(days[6])}</strong><button data-week="1" aria-label="Semaine suivante">›</button><button data-week="0">Cette semaine</button></div>`+days.map(d=>{let rows=list.filter(t=>dateSlots(t).some(x=>x.day===d)).sort((a,b)=>{let time=t=>dateSlots(t).filter(x=>x.day===d).map(x=>x.time||'23:59').sort()[0];return time(a).localeCompare(time(b))||a.id-b.id});return `<section class="weekday ${d===today()?'current':''}"><h3>${new Date(d+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}${rows.length?` <small>${rows.length} Hop !</small>`:''}</h3>${rows.map(t=>`<div class="daytime">${dateSlots(t).filter(x=>x.day===d).map(x=>esc(x.label+(x.time?' · '+x.time:' · sans heure'))).join(' / ')}</div>${hopCard(t)}`).join('')||'<p class="mini">Aucun Hop ! prévu.</p>'}</section>`}).join('')}
 function brandText(root){if(!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let nodes=[];while(w.nextNode()){let n=w.currentNode;if(n.nodeValue.includes('Hop !')&&!n.parentElement.closest('.hopword,svg,script,style,input,textarea,select,.taskname,.org,.meta,.gtitle'))nodes.push(n)}for(const n of nodes){let f=document.createDocumentFragment(),parts=n.nodeValue.split('Hop !');parts.forEach((v,i)=>{if(i){let a=document.createElement('span');a.className='hopword';let img=document.createElement('img');img.src=document.querySelector('.head .logo').src;img.alt='Hop !';a.append(img);f.append(a)}f.append(document.createTextNode(v))});n.replaceWith(f)}}function render(){nav();brandText($('#nav'));brandText($('#foot'));if(view==='settings'){renderSettings();return;}let active=tasks.filter(open),done=tasks.filter(t=>t.status==='Terminée').length,wait=active.filter(t=>t.status==='En attente').length,bl=active.filter(blocked).length,avail=active.filter(available).length,total=tasks.filter(t=>t.status!=='Annulée').length,pct=total?Math.round(done/total*100):0;let list=tasks.filter(t=>{if(view==='home'&&(!open(t)||t.status==='En attente'||blocked(t)))return false;if(view==='wait'&&(!open(t)||(t.status!=='En attente'&&!blocked(t))||(standFilter==='wait'&&(t.status!=='En attente'||blocked(t)))||(standFilter==='blocked'&&!blocked(t))))return false;if(statMode==='available'&&(!open(t)||t.status==='En attente'||blocked(t)))return false;if(view==='agenda'&&(t.status==='Annulée'||!dateSlots(t).some(x=>weekDays().includes(x.day))))return false;if(view==='activity'&&t.status!=='Terminée')return false;if(view==='folders'&&folder&&t.org!==folder)return false;if(['all','folders'].includes(view)&&!showDone&&!open(t)&&!(view==='all'&&kanMode&&t.status==='Terminée'))return false;if(filter==='alerts'&&!alertSlots(t).length)return false;if(filter==='priority'&&!t.priority)return false;if(filter==='late'&&(!t.due||t.due>=today()||!open(t)))return false;if(filter==='follow'&&(!t.follow||t.follow>today()||!open(t)))return false;return (t.org+' '+t.name+' '+t.note).toLowerCase().includes(query.toLowerCase())});list.sort(chronological);if(view==='home')list=list.slice(0,8);let titles={home:'Mes 8 prochains Hop !',all:'Tous mes Hop !',wait:'En attente',agenda:'Mes Hop ! de la semaine',folders:'Thèmes',activity:'Mes Hop ! terminés'};$('#main').innerHTML=`<div class="welcome"><div><h1>${view==='home'?'Bonjour !':titles[view]}</h1><p>${view==='home'?'Un truc à faire ? Et Hop !':'Chaque petite action compte.'}</p></div><div class="welcome-date">${esc(new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}</div></div><form class="quick" id="quick"><input id="quickname" placeholder="Un nouveau Hop !…" required><button class="primary">Ajouter</button></form><div class="stats">${[['Hop !',active.filter(t=>t.status!=='En attente'&&!blocked(t)).length,'#DAE8F4','available'],['Hop ! cette semaine',active.filter(t=>dateSlots(t).some(x=>currentWeekDays().includes(x.day))).length,'#F7E5B4','agenda'],['Hop ! en stand by',active.filter(t=>t.status==='En attente'||blocked(t)).length,'#F5D7CD','wait'],['Hop ! réalisés',done,'#D5EBE5','activity']].map(([l,n,c,v])=>`<div class="stat" style="background:${c}"><button class="statmain" data-stat="${v}"><strong>${n}</strong><span>${l}</span></button></div>`).join('')}</div><div class="progress"><div><span>Ma progression</span><span>${pct} %</span></div><div class="track"><i style="width:${pct}%"></i></div></div><div class="section"><h2>${titles[view]}</h2><span class="mini">${list.length} Hop !</span></div>${view==='folders'?`<div>${['',...[...new Set(tasks.map(t=>t.org).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr',{sensitivity:'base'}))].map(o=>`<button class="folder ${folder===o?'primary':''}" data-folder="${esc(o)}">${esc(o||'Tous')}</button>`).join('')}</div>`:''}${view==='wait'?`<div class="standlinks viewstand"><button data-standfilter="all" class="${standFilter==='all'?'primary':''}">Tous</button><button data-standfilter="wait" class="${standFilter==='wait'?'primary':''}">En attente d’une réponse</button><button data-standfilter="blocked" class="${standFilter==='blocked'?'primary':''}">Bloqués par un préalable</button></div>`:''}<div class="filters"><input id="search" placeholder="Rechercher…" value="${esc(query)}"><select id="filter"><option value="all">Toutes</option><option value="priority">Prioritaires</option><option value="late">En retard</option><option value="follow">À relancer</option><option value="alerts">Rappels et échéances</option></select><select id="density"><option value="normal">Confort</option><option value="compact">Compact</option><option value="detail">Détaillé</option></select></div>${['all','folders'].includes(view)?`<label class="mini"><input id="showdone" type="checkbox" ${showDone?'checked':''}> Afficher les Hop ! terminés et annulés</label>`:''}${view==='all'?`<div class="kan-switch"><button data-kan="list" class="${!kanMode?'primary':''}">Liste</button><button data-kan="board" class="${kanMode?'primary':''}">Kanban</button></div>`:''}<div class="${density}">${view==='agenda'?weekView(list):view==='all'&&kanMode?kanbanView(list):list.map(hopCard).join('')||'<div class="empty">Aucun Hop ! dans cette vue.</div>'}</div>${view==='agenda'?'<details><summary>Liaisons Google</summary>'+googlePreview()+'</details>':''}<div class="notice">Prototype local · connexion Google facultative dans Paramètres.</div>`;document.querySelectorAll('[data-week]').forEach(b=>b.onclick=()=>{let n=Number(b.dataset.week);weekOffset=n===0?0:weekOffset+n;render()});brandText($('#main'));bindKanban();$('#filter').value=filter;$('#density').value=density;$('#quick').onsubmit=e=>{e.preventDefault();let val=$('#quickname').value.trim();if(!val)return;let i=val.indexOf(':');const parsedOrg=i>0?val.slice(0,i).trim():'';draft={id:Math.max(Date.now(),...tasks.map(t=>t.id+1)),org:parsedOrg||'',orgExplicit:i>0,name:i>0?val.slice(i+1).trim()||val:val,status:'À faire',date:'',due:'',follow:'',note:'',dep:0,priority:false,calendarType:'none'};edit(null)};$('#search').oninput=e=>{query=e.target.value;let pos=e.target.selectionStart;render();$('#search').focus();$('#search').setSelectionRange(pos,pos)};$('#filter').onchange=e=>{filter=e.target.value;render()};$('#density').onchange=e=>{density=e.target.value;render()};if($('#showdone'))$('#showdone').onchange=e=>{showDone=e.target.checked;render()};document.querySelectorAll('[data-stat]').forEach(b=>b.onclick=()=>{if(b.dataset.stat==='available'){go('all');statMode='available';render()}else{go(b.dataset.stat);if(b.dataset.stat==='agenda'){weekOffset=0;render()}}});document.querySelectorAll('[data-stand]').forEach(b=>b.onclick=()=>{go('wait');standFilter=b.dataset.stand;render()});document.querySelectorAll('[data-standfilter]').forEach(b=>b.onclick=()=>{standFilter=b.dataset.standfilter;render()});document.querySelectorAll('[data-folder]').forEach(b=>b.onclick=()=>{folder=b.dataset.folder;render()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(+b.dataset.edit));document.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>change(()=>{let t=tasks.find(x=>x.id===+b.dataset.star);t.priority=!t.priority},'Priorité modifiée'));document.querySelectorAll('[data-check]').forEach(b=>b.onchange=()=>change(()=>{tasks.find(x=>x.id===+b.dataset.check).status=b.checked?'Terminée':'À faire'},b.checked?'Et Hop ! Encore un de fait.':'Hop ! rouvert'))}
 function addSubRow(item={name:'',done:false}){const row=document.createElement('div');row.className='subrow';const c=document.createElement('input');c.type='checkbox';c.checked=!!item.done;c.setAttribute('aria-label','Sous-tâche effectuée');const n=document.createElement('input');n.value=item.name||'';n.placeholder='Intitulé de la sous-tâche';n.setAttribute('aria-label','Intitulé de la sous-tâche');const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Retirer la sous-tâche');b.onclick=()=>row.remove();row.append(c,n,b);$('#subrows').append(row);return n}function renderSubs(items){$('#subrows').replaceChildren();items.forEach(addSubRow)}function readSubs(){return [...document.querySelectorAll('#subrows .subrow')].map(r=>({name:r.children[1].value.trim(),done:r.children[0].checked})).filter(x=>x.name)}$('#subadd').onclick=()=>addSubRow().focus();
@@ -62,27 +62,106 @@ let notificationEnabled=false,notifiedKeys=new Set();try{notificationEnabled=loc
 function updateAlerts(){const due=tasks.filter(t=>alertSlots(t).length);const bell=$('#bell');bell.textContent='♧';if(due.length){const count=document.createElement('span');count.className='reminder-count';count.textContent=due.length;bell.append(count)}bell.setAttribute('aria-label',due.length+' Hop ! avec rappel ou échéance');if(!notificationEnabled||!('Notification' in window)||Notification.permission!=='granted')return;for(const t of due){for(const slot of alertSlots(t)){if(notifiedKeys.has(slot.key))continue;try{const n=new Notification(slot.label+' — Hop !',{body:'Un Hop ! nécessite ton attention.',tag:slot.key});n.onclick=()=>{window.focus();go('all');filter='alerts';render();n.close()};notifiedKeys.add(slot.key)}catch{continue}}}try{localStorage.setItem('hop-notified-keys',JSON.stringify([...notifiedKeys]))}catch{}}
 function bindNotificationSettings(){const state=$('#notificationState');const refresh=()=>state.textContent=!('Notification' in window)?'Notifications système indisponibles dans ce navigateur.':notificationEnabled&&Notification.permission==='granted'?'Notifications activées.':'Notifications système désactivées.';$('#enableNotifications').onclick=async()=>{try{if(!('Notification' in window))throw Error();notificationEnabled=(await Notification.requestPermission())==='granted';localStorage.setItem('hop-notifications',notificationEnabled?'1':'0');refresh();updateAlerts()}catch{state.textContent='Autorisation indisponible : utilise la cloche dans Hop !.'}};$('#disableNotifications').onclick=()=>{notificationEnabled=false;try{localStorage.setItem('hop-notifications','0')}catch{}refresh()};refresh()}
 
-const GOOGLE_CLIENT='315393471439-rt69p6oi7gc454sd7i4v70hg7a5chpsd.apps.googleusercontent.com';
-const GSCOPES='https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/userinfo.email';
-let gToken='',gExpiry=0,gAccount='',gBusy=false,gReady=false,gMessage='Non connecté',gQueue=Promise.resolve();
-const gConnected=()=>!!gToken&&Date.now()<gExpiry&&gReady;
-const gKey=()=> 'hop-google-v1:'+gAccount;
-function gState(){return JSON.parse(localStorage.getItem(gKey())||'{"links":{}}')}
-function gSave(st){localStorage.setItem(gKey(),JSON.stringify(st))}
-async function gApi(url,method='GET',body){if(!gToken||Date.now()>=gExpiry)throw Error('Reconnecte Google.');const r=await fetch(url,{method,headers:{Authorization:'Bearer '+gToken,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok){if(r.status===401){gToken='';gReady=false}const api=url.startsWith('https://tasks.googleapis.com/')?'Google Tasks':url.includes('/calendar/v3/')?'Google Calendar':'Identification Google';const data=await r.json().catch(()=>({}));const err=data.error||{};const reason=err.details?.find(x=>x.reason)?.reason||err.errors?.[0]?.reason||err.status||'';const message=typeof err.message==='string'?err.message.slice(0,600):'';const e=Error(api+' — HTTP '+r.status+(reason?' · '+reason:'')+(message?' · '+message:''));e.status=r.status;throw e}return r.status===204?null:await r.json()}
-const GC='https://www.googleapis.com/calendar/v3/',GT='https://tasks.googleapis.com/tasks/v1/';
-async function gPages(url){let out=[],page='';do{const r=await gApi(url+(page?(url.includes('?')?'&':'?')+'pageToken='+encodeURIComponent(page):''));out.push(...(r.items||[]));page=r.nextPageToken}while(page);return out}
-async function gSetup(){const user=await gApi('https://www.googleapis.com/oauth2/v2/userinfo');if(!user.email)throw Error('Compte Google non identifié');gAccount=user.email;let st=gState();if(!st.cal){const c=await gApi(GC+'calendars','POST',{summary:'Hop !',timeZone:'Europe/Paris'});st.cal=c.id;gSave(st)}if(!st.list){const lists=await gPages(GT+'users/@me/lists?maxResults=100');const same=lists.filter(x=>x.title==='Hop !');if(same.length>1)throw Error('Plusieurs listes Hop ! : garde une seule liste avant de reconnecter.');st.list=same[0]?.id||(await gApi(GT+'users/@me/lists','POST',{title:'Hop !'})).id;gSave(st)}gReady=true;gMessage='Connecté : '+gAccount;gRefresh()}
-function gRefresh(){if(view==='settings')renderSettings();const el=$('#gstatus');if(el)el.textContent=gConnected()?gMessage:'Google non connecté — '+gMessage; if($('#dlg').open)calendarPreview()}
-let gLoading=false;
-function gLoadIdentity(){if(gLoading)return;gLoading=true;gMessage='Chargement du module Google Identity…';gRefresh();const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;let ended=false;const finish=ok=>{if(ended)return;ended=true;gLoading=false;clearTimeout(timer);if(!ok)script.remove();gMessage=ok?'Module Google prêt : clique de nouveau sur Connecter Google.':'Impossible de charger accounts.google.com/gsi/client. Vérifie les extensions de blocage ou la console Chrome (F12).';gRefresh();notify(gMessage)};const timer=setTimeout(()=>finish(false),15000);script.onload=()=>finish(!!window.google?.accounts?.oauth2);script.onerror=()=>finish(false);document.head.append(script)}
-function gConnect(){if(!['http:','https:'].includes(location.protocol)){notify('Ouvre Hop ! via http://localhost:8000, pas en fichier local.');return}if(!window.google?.accounts?.oauth2){gLoadIdentity();return}google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT,scope:GSCOPES,callback:async r=>{if(r.error){gMessage=r.error;gRefresh();return}if(!google.accounts.oauth2.hasGrantedAllScopes(r,...GSCOPES.split(' '))){gMessage='Autorisations incomplètes';gRefresh();return}gToken=r.access_token;gExpiry=Date.now()+Number(r.expires_in)*1000-30000;gReady=false;try{await gSetup();notify('Google connecté. Les Hop ! existants ne sont pas envoyés automatiquement.')}catch(e){gMessage=e.message;gRefresh()}},error_callback:e=>{gMessage=e.type||'Autorisation interrompue';gRefresh()}}).requestAccessToken(gAccount?{prompt:'',login_hint:gAccount}:{prompt:'select_account'})}
-function gPayload(t,type){const title=[t.org,t.name].filter(Boolean).join(' : '),done=t.status==='Terminée',mark='[Hop-ID:'+t.id+']';if(type==='task')return {title,notes:mark+(t.note?'\n'+t.note:''),due:t.date+'T00:00:00.000Z',status:done?'completed':'needsAction',completed:done?new Date().toISOString():null};let start,end;if(t.time){const d=new Date(t.date+'T'+t.time);start={dateTime:d.toISOString()};end={dateTime:new Date(+d+1800000).toISOString()}}else{const d=new Date(t.date+'T12:00:00');d.setDate(d.getDate()+1);start={date:t.date};end={date:dayKey(d)}}return {summary:(done?'✓ ':'')+title,description:mark+(t.note?'\n'+t.note:''),start,end,extendedProperties:{private:{hopId:String(t.id)}}}}
-async function gSync(id){if(!gConnected())throw Error('Connecte Google pour synchroniser.');const st=gState(),t=tasks.find(x=>String(x.id)===String(id)),type=t&&t.status!=='Annulée'?googleType(t):'none';let link=st.links[id];const base=k=>k==='event'?GC+'calendars/'+encodeURIComponent(st.cal)+'/events':GT+'lists/'+encodeURIComponent(st.list)+'/tasks';if(link&&(type==='none'||link.type!==type)){try{await gApi(base(link.type)+'/'+encodeURIComponent(link.id),'DELETE')}catch(e){if(e.status!==404&&e.status!==410)throw e}delete st.links[id];gSave(st);link=null}if(type==='none')return;if(!t.date)throw Error('Date prévue nécessaire');const body=gPayload(t,type);if(!link){let existing;if(type==='event'){const r=await gApi(base(type)+'?privateExtendedProperty='+encodeURIComponent('hopId='+id));existing=r.items?.find(x=>x.status!=='cancelled')}else{const all=await gPages(base(type)+'?showCompleted=true&showHidden=true&maxResults=100');existing=all.find(x=>x.notes?.split('\n')[0]==='[Hop-ID:'+id+']')}if(existing){link={type,id:existing.id};st.links[id]=link;gSave(st)}}if(link){try{await gApi(base(type)+'/'+encodeURIComponent(link.id),'PATCH',body);return}catch(e){if(e.status!==404&&e.status!==410)throw e;delete st.links[id];gSave(st)}}const created=await gApi(base(type),'POST',body);st.links[id]={type,id:created.id};gSave(st)}
-function gEnqueue(ids){if(!gConnected())return;const account=gAccount;gQueue=gQueue.then(async()=>{if(account!==gAccount||!gConnected())return;for(const id of new Set(ids)){try{await gSync(id)}catch(e){gMessage=e.message;notify('Synchronisation non confirmée : '+e.message);gRefresh();return}}gMessage='Synchronisation réussie · '+gAccount;gRefresh()}).catch(e=>{gMessage=e.message;gRefresh()})}
-function gChanged(before){if(!gConnected())return;const old=new Map(before.map(t=>[String(t.id),JSON.stringify(t)]));const ids=tasks.filter(t=>old.get(String(t.id))!==JSON.stringify(t)).map(t=>t.id);ids.push(...before.filter(t=>!tasks.some(x=>x.id===t.id)).map(t=>t.id));gEnqueue(ids)}
-function gPanel(){return `<p>${esc(gConnected()?gMessage:(gAccount?'Session Google à renouveler':'Non connecté'))}</p><div class="actions"><button id="gconnect" type="button" class="primary">${gConnected()?'Reconnecter Google':'Connecter Google'}</button>${gConnected()?'<button id="gsync" type="button">Synchroniser les Hop ! sélectionnés</button><button id="gdisconnect" type="button">Déconnecter</button>':''}</div><p class="mini">Calendrier et liste dédiés Hop !. Les éléments existants ne sont envoyés que sur demande. Les modifications suivantes sont envoyées pendant la connexion.</p>`}
-function gBind(){ $('#gconnect').onclick=gConnect;if($('#gsync'))$('#gsync').onclick=()=>{if(confirm('Envoyer tous les Hop ! ayant une liaison Google, et réconcilier les suppressions ?'))gEnqueue([...tasks.map(t=>t.id),...Object.keys(gState().links)])};if($('#gdisconnect'))$('#gdisconnect').onclick=()=>{gToken='';gReady=false;gAccount='';gMessage='Déconnecté';gRefresh()}}
+let gAccount='',gOwner=null,gReady=false,gMessage='Connexion en attente',gQueue=Promise.resolve(),gLoading=false,gPausedOwner=null;
+const gConnected=()=>!!hopUser&&syncReady&&gOwner===hopUser.id&&gReady;
+async function gCall(name,body){
+  if(!hopClient||!hopUser)throw Error('Session Hop ! indisponible');
+  const owner=hopUser.id;
+  const {data,error}=await hopClient.auth.getSession();
+  if(error||!data.session||data.session.user.id!==owner)throw Error('Session Hop ! expirée');
+  const r=await fetch(HOP_URL+'/functions/v1/'+name,{method:'POST',headers:{
+    apikey:HOP_KEY,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify(body)});
+  const j=await r.json();
+  if(!r.ok)throw Error(j.error||'Google HTTP '+r.status);
+  if(hopUser?.id!==owner)throw Error('Compte Hop ! changé');
+  return j;
+}
+function gRefresh(){
+  if(view==='settings')renderSettings();
+  const el=$('#gstatus');if(el)el.textContent=gMessage;
+  if($('#dlg').open)calendarPreview();
+}
+async function gInit(force=false){
+  if(!hopUser||!syncReady||syncOwner!==hopUser.id||gLoading)return;
+  const owner=hopUser.id;
+  if((gPausedOwner===owner||localStorage.getItem('hop-google-paused:'+owner)==='1')&&!force)return;
+  if(gReady&&gOwner===owner&&!force)return;
+  gLoading=true;
+  try{
+    const check=await gCall('hop-google-refresh',{action:'check'});
+    if(hopUser?.id!==owner)return;
+    if(!check.connected){gReady=false;gOwner=owner;gAccount='';gMessage='Google non connecté';return}
+    const state=await gCall('hop-google-api',{action:'status'});
+    if(!state.calendar_id||!state.tasklist_id)throw Error('Agenda et liste Hop ! à associer');
+    const probe=await gCall('hop-google-api',{action:'probe'});
+    if(!probe.calendar_access||!probe.tasklist_access)throw Error('Collections Google inaccessibles');
+    gOwner=owner;gAccount=check.email;gReady=true;
+    gMessage='Connecté : '+gAccount;
+  }catch(e){if(hopUser?.id===owner){gReady=false;gMessage='Google : '+e.message}}
+  finally{gLoading=false;if(hopUser?.id===owner)gRefresh()}
+}
+async function gConnect(){
+  gPausedOwner=null;localStorage.removeItem('hop-google-paused:'+hopUser?.id);
+  await gInit(true);
+  if(gConnected()||gMessage!=='Google non connecté')return;
+  try{
+    const j=await gCall('hop-google-start',{});
+    const u=new URL(j.url);
+    if(u.origin!=='https://accounts.google.com')throw Error('Adresse Google inattendue');
+    location.assign(u.href);
+  }catch(e){gMessage=e.message;gRefresh()}
+}
+function gPayload(t,type){
+  const title=[t.org,t.name].filter(Boolean).join(' : '),done=t.status==='Terminée',mark='[Hop-ID:'+t.id+']';
+  if(type==='task')return {title,notes:mark+(t.note?'\n'+t.note:''),due:t.date+'T00:00:00.000Z',
+    status:done?'completed':'needsAction',completed:done?new Date().toISOString():null};
+  let start,end;
+  if(t.time){const d=new Date(t.date+'T'+t.time);start={dateTime:d.toISOString()};end={dateTime:new Date(+d+1800000).toISOString()}}
+  else{const d=new Date(t.date+'T12:00:00');d.setDate(d.getDate()+1);start={date:t.date};end={date:dayKey(d)}}
+  return {summary:(done?'✓ ':'')+title,description:mark+(t.note?'\n'+t.note:''),start,end,
+    extendedProperties:{private:{hopId:String(t.id)}}};
+}
+async function gSync(id){
+  if(!gConnected())throw Error('Google non connecté');
+  const t=tasks.find(x=>String(x.id)===String(id));
+  const type=t&&t.status!=='Annulée'?googleType(t):'none';
+  if(type!=='none'&&!t.date)throw Error('Date prévue nécessaire');
+  const result=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,
+    body:type==='none'?null:gPayload(t,type)});
+  if(result.retry){const again=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,body:gPayload(t,type)});if(again.state!=='synced')throw Error('Synchronisation incomplète')}
+}
+function gEnqueue(ids){
+  if(!gConnected())return;
+  const owner=gOwner;
+  gQueue=gQueue.then(async()=>{
+    if(!gConnected()||gOwner!==owner)return;
+    for(const id of new Set(ids)){
+      if(!gConnected()||gOwner!==owner)return;
+      try{await gSync(id)}catch(e){gMessage='Synchronisation à vérifier : '+e.message;notify(gMessage);gRefresh();return}
+    }
+    gMessage='Synchronisation réussie · '+gAccount;gRefresh();
+  }).catch(e=>{gMessage=e.message;gRefresh()});
+}
+function gChanged(before){
+  if(!gConnected())return;
+  const old=new Map(before.map(t=>[String(t.id),JSON.stringify(t)]));
+  const ids=tasks.filter(t=>old.get(String(t.id))!==JSON.stringify(t)).map(t=>t.id);
+  ids.push(...before.filter(t=>!tasks.some(x=>x.id===t.id)).map(t=>t.id));
+  gEnqueue(ids);
+}
+function gPanel(){return `<p>${esc(gMessage)}</p><div class="actions"><button id="gconnect" type="button" class="primary">${gConnected()?'Vérifier Google':'Connecter Google'}</button>${gConnected()?'<button id="gsync" type="button">Synchroniser mes Hop ! sur demande</button><button id="gdisconnect" type="button">Suspendre sur cet appareil</button>':''}</div><p class="mini">Agenda et liste Hop ! existants. Les éléments déjà présents ne sont envoyés que sur demande. La suspension locale ne révoque pas l’autorisation Google.</p>`}
+function gBind(){
+  $('#gconnect').onclick=gConnect;
+  if($('#gsync'))$('#gsync').onclick=async()=>{
+    if(!confirm('Synchroniser tous les Hop ! actuels et réconcilier les éléments précédemment liés ?'))return;
+    try{const {ids}=await gCall('hop-google-api',{action:'links'});gEnqueue([...tasks.map(t=>t.id),...ids])}
+    catch(e){gMessage=e.message;gRefresh()}
+  };
+  if($('#gdisconnect'))$('#gdisconnect').onclick=()=>{
+    gPausedOwner=hopUser?.id;localStorage.setItem('hop-google-paused:'+gPausedOwner,'1');gReady=false;gAccount='';gMessage='Google suspendu sur cet appareil';gRefresh()
+  };
+}
 
 setTheme(theme);render();updateAlerts();setInterval(updateAlerts,15000);
 const HOP_URL='https://xtxefuqzkiwujiodlepy.supabase.co';
@@ -97,7 +176,7 @@ const hopForm=document.getElementById('hopLogin'),hopStatus=document.getElementB
 const hopShell=document.getElementById('shell');
 hopShell.inert=true;
 const hopAccount=document.createElement('button');hopAccount.type='button';hopAccount.textContent='Déconnexion';hopAccount.hidden=true;hopAccount.style.cssText='font-size:12px;padding:7px 10px';document.querySelector('.head .right').append(hopAccount);
-function hopSession(session){hopUser=session?.user||null;hopGate.style.display=hopUser?'none':'grid';hopShell.inert=!hopUser;hopAccount.hidden=!hopUser;if(hopUser){hopForm.reset();hopStatus.textContent='';}else{gToken='';gReady=false;if(document.getElementById('dlg').open)document.getElementById('dlg').close();hopStatus.textContent='Connecte-toi pour accéder à Hop !';}}
+function hopSession(session){const oldOwner=hopUser?.id;hopUser=session?.user||null;if(oldOwner!==hopUser?.id){gReady=false;gOwner=null;gAccount='';gMessage='Connexion en attente';}hopGate.style.display=hopUser?'none':'grid';hopShell.inert=!hopUser;hopAccount.hidden=!hopUser;if(hopUser){hopForm.reset();hopStatus.textContent='';}else{gReady=false;gOwner=null;gAccount='';if(document.getElementById('dlg').open)document.getElementById('dlg').close();hopStatus.textContent='Connecte-toi pour accéder à Hop !';}}
 hopAccount.onclick=async()=>{if(!confirm('Se déconnecter de Hop ! sur cet appareil ?'))return;try{const {error}=await hopClient.auth.signOut({scope:'local'});if(error)throw error;hopSession(null)}catch(e){notify('Déconnexion non confirmée. Réessaie.')}};
 hopForm.onsubmit=async e=>{e.preventDefault();if(!hopClient)return;hopSubmit.disabled=true;hopStatus.textContent='Connexion…';try{const {data,error}=await hopClient.auth.signInWithPassword({email:hopForm.elements.email.value.trim(),password:hopForm.elements.password.value});hopForm.elements.password.value='';if(error)throw error;hopSession(data.session)}catch(e){hopStatus.textContent='Connexion impossible. Vérifie tes identifiants et ta connexion Internet.'}finally{hopSubmit.disabled=false}};
 async function hopInitAuth(){hopRetry.hidden=true;hopSubmit.disabled=true;try{const mod=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');hopClient=mod.createClient(HOP_URL,HOP_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'hop-auth-v1'}});hopClient.auth.onAuthStateChange((event,session)=>hopSession(session));const {data,error}=await hopClient.auth.getSession();if(error)throw error;hopSession(data.session);hopSubmit.disabled=false}catch(e){hopStatus.textContent='Service de connexion indisponible. Vérifie Internet puis réessaie.';hopRetry.hidden=false}};
@@ -289,6 +368,7 @@ async function syncHop() {
     syncStatus('⚠ Non synchronisé', '#C52D3C');
   } finally {
     syncBusy = false;
+    if(syncReady && hopUser?.id===syncOwner)queueMicrotask(()=>gInit());
   }
 }
 
@@ -1432,49 +1512,6 @@ document.addEventListener('visibilitychange', () => {
 
   /* FIN HOP — SYNCHRONISATION V1 */
 
-/* HOP GOOGLE OAUTH — diagnostic non destructif */
-const gdQuery=new URLSearchParams(location.search);
-const gdActive=gdQuery.has('google')||gdQuery.get('googleTest')==='1';
-function gdOpen(){
-if(document.getElementById('gdPanel'))return;
-const panel=document.createElement('section');
-panel.style.cssText='position:fixed;inset:auto 12px 12px;z-index:99999;background:#FFF8ED;color:#1E5675;border:1px solid #087F85;border-radius:20px;padding:18px;box-shadow:0 6px 30px #0003;max-width:480px;margin:auto';
-panel.innerHTML='<h2 style="margin:0 0 8px">Hop ! — Test Google</h2><p id="gdStatus" role="status">Connecte-toi à Hop ! pour lancer le test.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="gdStart" type="button" class="primary">Autoriser Google</button><button id="gdCheck" type="button">Vérifier la connexion</button><button id="gdClose" type="button">Fermer</button></div><p style="font-size:12px">Ce test ne crée ni ne modifie de tâche ou de rendez-vous.</p>';
-panel.id='gdPanel';document.body.append(panel);
-const status=panel.querySelector('#gdStatus');
-async function gdCall(name,body){
-if(!hopClient||!hopUser)throw Error('Connecte-toi à Hop !');
-const {data,error}=await hopClient.auth.getSession();if(error||!data.session)throw Error('Session Hop ! indisponible');
-const r=await fetch(HOP_URL+'/functions/v1/'+name,{method:'POST',headers:{apikey:HOP_KEY,Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body)});
-const j=await r.json();if(!r.ok)throw Error(typeof j.error==='string'?j.error:'HTTP '+r.status);return j
-}
-async function gdCheck(){
-status.textContent='Contrôle de la connexion…';
-try{
- const j=await gdCall('hop-google-refresh',{action:'check'});
- if(!j.connected){status.textContent='Aucune autorisation enregistrée. Clique sur Autoriser Google.';return}
- const state=await gdCall('hop-google-api',{action:'status'});
- if(state.calendar_id&&state.tasklist_id){status.textContent='Connexion Google, renouvellement et association validés : '+j.email;return}
- const found=await gdCall('hop-google-api',{action:'discover'});
- let old={};try{old=JSON.parse(localStorage.getItem('hop-google-v1:'+j.email)||'{}')}catch{}
- const cal=state.calendar_id||old.cal||(found.calendarDiscovery&&found.calendars.length===1?found.calendars[0].id:null);
- const list=state.tasklist_id||old.list||(found.lists.length===1?found.lists[0].id:null);
- if(!cal||!list){status.textContent='Autorisation et renouvellement validés. Association en attente : '+(!cal?'agenda Hop ! non identifié. ':'')+(!list?'liste Hop ! non identifiée.':'')+' Aucune ressource créée.';return}
- await gdCall('hop-google-api',{action:'bind',calendar_id:cal,tasklist_id:list});
- const verified=await gdCall('hop-google-api',{action:'status'});
- if(verified.calendar_id!==cal||verified.tasklist_id!==list)throw Error('Association non confirmée');
- status.textContent='Connexion Google, renouvellement et association validés : '+j.email;
-}catch(e){status.textContent='Test : '+e.message}
-}
-panel.querySelector('#gdStart').onclick=async()=>{try{status.textContent='Ouverture de Google…';const j=await gdCall('hop-google-start',{});const u=new URL(j.url);if(u.origin!=='https://accounts.google.com')throw Error('Adresse inattendue');location.assign(u.href)}catch(e){status.textContent=e.message}};
-panel.querySelector('#gdCheck').onclick=gdCheck;
-panel.querySelector('#gdClose').onclick=()=>{panel.remove();const u=new URL(location.href);u.searchParams.delete('google');u.searchParams.delete('googleTest');history.replaceState(null,'',u)};
-let gdAttempts=0;const timer=setInterval(()=>{if(hopUser){clearInterval(timer);if(gdQuery.get('google')&&gdQuery.get('google')!=='connected'){status.textContent='Retour Google : '+gdQuery.get('google')+'. Tu peux relancer le test.'}else gdCheck()}else if(++gdAttempts>120)clearInterval(timer)},500);
-}
-
-const gdOriginalSettings=renderSettings;
-renderSettings=function(){gdOriginalSettings();const card=document.querySelector('.googlecard');if(card&&!card.querySelector('#gdLaunch')){const btn=document.createElement('button');btn.id='gdLaunch';btn.type='button';btn.textContent='Tester la nouvelle connexion Google';btn.onclick=gdOpen;card.append(btn)}};
-if(gdActive)gdOpen();
   hopRetry.onclick=hopInitAuth;
 hopInitAuth();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateAlerts()});</script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Hop PWA:',e));}</script></body></html>
