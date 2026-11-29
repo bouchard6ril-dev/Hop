@@ -830,6 +830,128 @@ function renderAttachments() {
   }
 }
 
+  
+/* HOP — APERCU HEIC */
+
+let heicConverterPromise = null;
+
+function loadHeicConverter() {
+  if (window.heic2any) {
+    return Promise.resolve(window.heic2any);
+  }
+
+  if (!heicConverterPromise) {
+    heicConverterPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+
+      script.src =
+        'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+
+      script.onload = () => resolve(window.heic2any);
+      script.onerror = () => {
+        script.remove();
+        reject(new Error('Convertisseur indisponible'));
+      };
+
+      document.head.appendChild(script);
+    }).catch(error => {
+      heicConverterPromise = null;
+      throw error;
+    });
+  }
+
+  return heicConverterPromise;
+}
+
+function isHeic(item) {
+  return /\.(heic|heif)$/i.test(item.name || '') ||
+    /^image\/hei[cf]$/i.test(item.type || '');
+}
+
+const previousRenderAttachments = renderAttachments;
+
+renderAttachments = function() {
+
+  previousRenderAttachments();
+
+  const rows = document.querySelectorAll(
+    '#attachrows .attachment-row'
+  );
+
+  attachDraft.forEach((item, index) => {
+
+    if (!isHeic(item) || !rows[index]) return;
+
+    const preview = document.createElement('button');
+
+    preview.type = 'button';
+    preview.textContent = '👁 Aperçu';
+    preview.title = 'Prévisualiser la photo HEIC';
+
+    preview.onclick = async () => {
+
+      const tab = window.open('about:blank', '_blank');
+
+      if (!tab) {
+        notify('Autorise les fenêtres contextuelles');
+        return;
+      }
+
+      tab.opener = null;
+
+      tab.document.body.textContent =
+        'Préparation de la photo…';
+
+      try {
+
+        const original = await fileOp('get', item.id);
+
+        if (!original) {
+          throw new Error('Photo indisponible');
+        }
+
+        const convert = await loadHeicConverter();
+
+        const result = await convert({
+          blob: original,
+          toType: 'image/jpeg',
+          quality: 0.9
+        });
+
+        const jpeg = Array.isArray(result)
+          ? result[0]
+          : result;
+
+        const url = URL.createObjectURL(jpeg);
+
+        tab.location.replace(url);
+
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 300000);
+
+      } catch (error) {
+
+        tab.close();
+
+        notify(
+          'Aperçu HEIC indisponible. ' +
+          'Le fichier original reste téléchargeable.'
+        );
+
+      }
+    };
+
+    rows[index].insertBefore(
+      preview,
+      rows[index].querySelector('button')
+    );
+
+  });
+};
+
+/* FIN HOP — APERCU HEIC */
+
 /* FIN HOP — APERCU DES PIECES JOINTES */
 
   /* FIN SYNCHRONISATION DES PIECES JOINTES V1 */
