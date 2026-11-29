@@ -951,74 +951,153 @@ renderAttachments = function() {
 };
 
 
-/* HOP — CORBEILLE 7 JOURS */
+/* HOP — CORBEILLE SYNCHRONISEE 7 JOURS */
 
 const HOP_TRASH_DAYS = 7;
 
-function hopTrashKey() {
-  return 'hop-trash-' + hopUser.id;
+let trashOwner = null;
+let trashItems = [];
+let trashPending = [];
+let trashBusy = false;
+let trashLoaded = false;
+
+let trashPreviousTasks = structuredClone(tasks);
+
+function trashStorageKey(owner) {
+  return 'hop-trash-pending-' + owner;
 }
 
-function readHopTrash() {
-  if (!hopUser) return [];
-  return JSON.parse(
-    localStorage.getItem(hopTrashKey()) || '[]'
-  );
+function initTrashOwner() {
+
+  if (!hopUser) return false;
+
+  if (trashOwner !== hopUser.id) {
+
+    trashOwner = hopUser.id;
+    trashItems = [];
+    trashLoaded = false;
+
+    try {
+
+      trashPending = JSON.parse(
+        localStorage.getItem(
+          trashStorageKey(trashOwner)
+        ) || '[]'
+      );
+
+      const oldTrash = JSON.parse(
+        localStorage.getItem(
+          'hop-trash-' + trashOwner
+        ) || '[]'
+      );
+
+      for (const item of oldTrash) {
+
+        if (!trashPending.some(
+          x => x.id === item.attachment.id
+        )) {
+
+          trashPending.push({
+            id: item.attachment.id,
+            item: item
+          });
+
+        }
+      }
+
+      persistTrashPending();
+
+    } catch (error) {
+
+      console.error(error);
+
+    }
+
+    trashPreviousTasks = structuredClone(tasks);
+
+  }
+
+  return true;
+
 }
 
-function writeHopTrash(items) {
-  if (!hopUser) return;
+function persistTrashPending() {
+
+  if (!trashOwner) return;
+
   localStorage.setItem(
-    hopTrashKey(),
-    JSON.stringify(items)
+    trashStorageKey(trashOwner),
+    JSON.stringify(trashPending)
   );
+
+}
+
+function activeAttachmentIds(list) {
+
+  return new Set(
+    list.flatMap(
+      t => (t.attachments || []).map(a => a.id)
+    )
+  );
+
 }
 
 const trashOriginalSave = save;
 
-let trashPreviousTasks = structuredClone(tasks);
-
 save = function() {
 
-  if (hopUser && syncReady) {
+  if (hopUser && syncReady && initTrashOwner()) {
 
-    const trash = readHopTrash();
-
-    const activeIds = new Set(
-      tasks.flatMap(
-        t => (t.attachments || []).map(a => a.id)
-      )
-    );
+    const active = activeAttachmentIds(tasks);
 
     for (const task of trashPreviousTasks) {
 
       for (const attachment of task.attachments || []) {
 
-        if (activeIds.has(attachment.id)) continue;
-
-        if (trash.some(x =>
-          x.attachment.id === attachment.id
-        )) continue;
+        if (active.has(attachment.id)) continue;
 
         const removedAt = Date.now();
 
-        trash.push({
+        const item = {
           attachment: structuredClone(attachment),
           taskId: task.id,
           taskName: task.name,
           removedAt: removedAt,
           expiresAt: removedAt +
             HOP_TRASH_DAYS * 86400000
+        };
+
+        trashPending = trashPending.filter(
+          x => x.id !== attachment.id
+        );
+
+        trashPending.push({
+          id: attachment.id,
+          item: item
         });
 
       }
     }
 
-    writeHopTrash(
-      trash.filter(
-        x => !activeIds.has(x.attachment.id)
-      )
-    );
+    for (const id of active) {
+
+      if (trashItems.some(
+        x => x.attachment.id === id
+      ) || trashPending.some(x => x.id === id)) {
+
+        trashPending = trashPending.filter(
+          x => x.id !== id
+        );
+
+        trashPending.push({
+          id: id,
+          item: null
+        });
+
+      }
+    }
+
+    persistTrashPending();
 
   }
 
@@ -1028,16 +1107,149 @@ save = function() {
 
 };
 
-const trashOriginalRenderSettings = renderSettings;
+async function syncTrash() {
 
-renderSettings = function() {
+  if (!hopClient || !hopUser || !syncReady ||
+      syncBusy || trashBusy) return;
 
-  trashOriginalRenderSettings();
+  if (!initTrashOwner()) return;
 
-  if (!hopUser) return;
+  trashBusy = true;
+  syncBusy = true;
+
+  const owner = hopUser.id;
+
+  try {
+
+    const { data: row, error } = await hopClient
+      .from('hop_preferences')
+      .select('id, revision, settings')
+      .eq('owner_id', owner)
+      .single();
+
+    if (error) throw error;
+
+    if (hopUser?.id !== owner) return;
+
+    const remoteTasks = row.settings?.hopTasks;
+
+    if (!Array.isArray(remoteTasks)) return;
+
+    const active = activeAttachmentIds(remoteTasks);
+
+    const remoteTrash = Array.isArray(
+      row.settings?.hopTrash
+    ) ? row.settings.hopTrash : [];
+
+    const map = new Map(
+      remoteTrash.map(
+        item => [item.attachment.id, item]
+      )
+    );
+
+    const processed = [];
+
+    for (const pending of trashPending) {
+
+      if (pending.item && !active.has(pending.id)) {
+
+        if (!map.has(pending.id)) {
+
+          map.set(pending.id, pending.item);
+
+        }
+
+        processed.push(pending);
+
+      }
+
+      if (!pending.item && active.has(pending.id)) {
+
+        map.delete(pending.id);
+
+        processed.push(pending);
+
+      }
+
+    }
+
+    for (const id of active) map.delete(id);
+
+    const merged = [...map.values()];
+
+    const before = settingsCanonical(remoteTrash);
+    const after = settingsCanonical(merged);
+
+    if (before !== after) {
+
+      const { data: saved, error: writeError } =
+        await hopClient
+          .from('hop_preferences')
+          .update({
+            settings: {
+              ...row.settings,
+              hopTrash: merged
+            }
+          })
+          .eq('id', row.id)
+          .eq('revision', row.revision)
+          .select('revision')
+          .maybeSingle();
+
+      if (writeError) throw writeError;
+
+      if (!saved) return;
+
+      if (hopUser?.id !== owner) return;
+
+      if (syncRevision === row.revision) {
+        syncRevision = saved.revision;
+      }
+
+    }
+
+    trashPending = trashPending.filter(
+      x => !processed.includes(x)
+    );
+
+    persistTrashPending();
+
+    localStorage.removeItem('hop-trash-' + owner);
+
+    const changed = !trashLoaded ||
+      settingsCanonical(trashItems) !== after;
+
+    trashItems = merged;
+    trashLoaded = true;
+
+    if (changed && view === 'settings') {
+      renderTrashPanel();
+    }
+
+  } catch (error) {
+
+    console.error('Hop corbeille:', error);
+
+  } finally {
+
+    trashBusy = false;
+    syncBusy = false;
+
+  }
+
+}
+
+function renderTrashPanel() {
+
+  document.getElementById('hopTrashPanel')?.remove();
+
+  if (!hopUser || view !== 'settings') return;
+
+  initTrashOwner();
 
   const panel = document.createElement('section');
 
+  panel.id = 'hopTrashPanel';
   panel.className = 'settingscard';
 
   const heading = document.createElement('h2');
@@ -1046,18 +1258,22 @@ renderSettings = function() {
   const description = document.createElement('p');
   description.className = 'mini';
   description.textContent =
-    'Restauration possible pendant 7 jours.';
+    'Corbeille partagée · restauration pendant 7 jours.';
 
   panel.append(heading, description);
 
-  const items = readHopTrash().filter(
+  const items = trashItems.filter(
     x => x.expiresAt > Date.now()
   );
 
-  if (!items.length) {
+  if (!trashLoaded || !items.length) {
 
     const empty = document.createElement('p');
-    empty.textContent = 'La corbeille est vide.';
+
+    empty.textContent = trashLoaded
+      ? 'La corbeille est vide.'
+      : 'Chargement de la corbeille…';
+
     panel.append(empty);
 
   }
@@ -1084,11 +1300,15 @@ renderSettings = function() {
       ) + ' jour(s) restant(s)';
 
     const restore = document.createElement('button');
-
     restore.type = 'button';
     restore.textContent = 'Restaurer';
 
     restore.onclick = async () => {
+
+      if (item.expiresAt <= Date.now()) {
+        notify('Le délai de restauration est dépassé');
+        return;
+      }
 
       const task = tasks.find(
         t => t.id === item.taskId
@@ -1096,13 +1316,13 @@ renderSettings = function() {
 
       if (!task) {
 
-        notify(
-          'Le Hop ! original a été supprimé.'
-        );
+        notify('Le Hop ! original a été supprimé');
 
         return;
 
       }
+
+      restore.disabled = true;
 
       try {
 
@@ -1128,20 +1348,29 @@ renderSettings = function() {
 
         }, 'Pièce jointe restaurée');
 
-        writeHopTrash(
-          readHopTrash().filter(
-            x => x.attachment.id !==
-              item.attachment.id
-          )
+        trashPending = trashPending.filter(
+          x => x.id !== item.attachment.id
         );
 
-        renderSettings();
+        trashPending.push({
+          id: item.attachment.id,
+          item: null
+        });
+
+        persistTrashPending();
+
+        setTimeout(syncTrash, 2000);
 
       } catch (error) {
 
         notify('Restauration impossible');
 
+      } finally {
+
+        restore.disabled = false;
+
       }
+
     };
 
     row.append(name, details, restore);
@@ -1152,9 +1381,31 @@ renderSettings = function() {
 
   $('#main').append(panel);
 
+}
+
+const trashOriginalRenderSettings = renderSettings;
+
+renderSettings = function() {
+
+  trashOriginalRenderSettings();
+
+  renderTrashPanel();
+
+  setTimeout(syncTrash, 100);
+
 };
 
-/* FIN HOP — CORBEILLE 7 JOURS */
+setInterval(syncTrash, 5000);
+
+window.addEventListener('online', syncTrash);
+
+document.addEventListener('visibilitychange', () => {
+
+  if (!document.hidden) syncTrash();
+
+});
+
+/* FIN HOP — CORBEILLE SYNCHRONISEE 7 JOURS */
 
   /* FIN HOP — APERCU HEIC */
 
