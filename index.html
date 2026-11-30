@@ -352,12 +352,46 @@ function gChanged(before){
   ids.push(...before.filter(t=>!tasks.some(x=>x.id===t.id)).map(t=>t.id));
   gEnqueue(ids);
 }
+let gPullLast=0,gPullBusy=false;
+async function gPull(force=false){
+  if(!gConnected()||gPullBusy||document.hidden||document.getElementById('dlg').open||
+     !syncReady||syncBusy||syncOwner!==hopUser?.id||syncSnapshot()!==syncBaseline)return false;
+  if(!force&&Date.now()-gPullLast<60000)return true;
+  const owner=hopUser.id,baseline=syncBaseline,revision=syncRevision;
+  gPullBusy=true;
+  try{
+    await gQueue;
+    if(!gConnected()||hopUser?.id!==owner||syncBusy||syncSnapshot()!==baseline||syncRevision!==revision)return false;
+    const {changes}=await gCall('hop-google-api',{action:'pull'});
+    gPullLast=Date.now();
+    if(!Array.isArray(changes)||!changes.length)return true;
+    if(hopUser?.id!==owner||syncBusy||syncSnapshot()!==baseline||syncRevision!==revision)return false;
+    let updated=false;
+    for(const item of changes){
+      const t=tasks.find(x=>String(x.id)===String(item.hop_id));
+      if(!t||googleType(t)!=='task'||t.status==='Annulée')continue;
+      const split=String(item.title).indexOf(' : ');
+      const org=split<0?'':item.title.slice(0,split),name=split<0?item.title:item.title.slice(split+3);
+      if(!name.trim())continue;
+      const fields={org,name,note:item.note,date:item.date,time:item.time,
+        status:item.completed?'Terminée':t.status==='Terminée'?'À faire':t.status};
+      for(const [key,value] of Object.entries(fields))if(t[key]!==value){t[key]=value;updated=true}
+    }
+    if(updated){
+      save();render();updateAlerts();await syncHop();
+      if(syncSnapshot()!==syncBaseline){gMessage='Conflit de versions : changement Google conservé sur cet appareil';gRefresh();return false}
+      gMessage='Modifications Google récupérées · '+gAccount;gRefresh();
+    }
+    return true;
+  }catch(e){gMessage='Lecture Google à vérifier : '+e.message;gRefresh();return false}
+  finally{gPullBusy=false}
+}
 function gPanel(){return `<span class="gstate" role="status" title="${esc(gMessage)}" aria-label="${gConnected()?'Google connecté':esc(gMessage)}">${gConnected()?'✓':'·'}</span><div class="actions"><button id="gconnect" type="button" class="primary" title="${gConnected()?'Vérifier Google':'Connecter Google'}" aria-label="${gConnected()?'Vérifier Google':'Connecter Google'}">${gConnected()?'↻':'↪'}</button>${gConnected()?'<button id="gsync" type="button" title="Synchroniser mes Hop !" aria-label="Synchroniser mes Hop ! avec Google">☁</button><button id="gdisconnect" type="button" title="Suspendre Google" aria-label="Suspendre Google sur cet appareil">⏸</button>':''}</div>`}
 function gBind(){
   $('#gconnect').onclick=gConnect;
   if($('#gsync'))$('#gsync').onclick=async()=>{
     if(!confirm('Synchroniser tous les Hop ! actuels et réconcilier les éléments précédemment liés ?'))return;
-    try{const {ids}=await gCall('hop-google-api',{action:'links'});gEnqueue([...tasks.map(t=>t.id),...ids])}
+    try{await syncHop();if(!await gPull(true))return;const {ids}=await gCall('hop-google-api',{action:'links'});gEnqueue([...tasks.map(t=>t.id),...ids])}
     catch(e){gMessage=e.message;gRefresh()}
   };
   if($('#gdisconnect'))$('#gdisconnect').onclick=()=>{
@@ -625,7 +659,7 @@ async function syncHop() {
     syncStatus('⚠ Non synchronisé', '#C52D3C');
   } finally {
     syncBusy = false;
-    if(syncReady && hopUser?.id===syncOwner)queueMicrotask(()=>gInit());
+    if(syncReady && hopUser?.id===syncOwner)queueMicrotask(async()=>{await gInit();await gPull()});
   }
 }
 
