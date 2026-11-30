@@ -17,6 +17,45 @@ async function key(){return crypto.subtle.importKey("raw",unb64(env("HOP_GOOGLE_
 async function seal(s:string,o:string){const iv=crypto.getRandomValues(new Uint8Array(12));const c=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(o)},await key(),enc.encode(s));return b64(iv)+"."+b64(new Uint8Array(c))}
 async function open(s:string,o:string){const [iv,c]=s.split(".");return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv),additionalData:enc.encode(o)},await key(),unb64(c)))}
 async function token(params:Record<string,string>){const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",body:new URLSearchParams({...params,client_id:"315393471439-rt69p6oi7gc454sd7i4v70hg7a5chpsd.apps.googleusercontent.com",client_secret:env("GOOGLE_CLIENT_SECRET")})});const j=await r.json();if(!r.ok)throw Error(j.error==="invalid_grant"?"invalid_grant":"google_token_failed");return j}
+// Only import changes made after Hop! last wrote the linked Google task.
+async function pullTasks(o:string,c:any,d:any,authorization:string){
+  if(!c.tasklist_id)return json({error:"references_required"},409);
+  const {data:links,error}=await d.from("hop_google_items")
+    .select("hop_id,updated_at").eq("owner_id",o).eq("google_type","task")
+    .eq("state","idle").not("google_id","is",null);
+  if(error)throw error;
+  if(!links?.length)return json({changes:[]});
+  const known=new Map(links.map((x:any)=>[String(x.hop_id),x]));
+  const changes:any[]=[],seen=new Set<string>();
+  let page="";
+  do{
+    const r=await fetch("https://tasksmcp.googleapis.com/mcp/v1",{method:"POST",redirect:"error",
+      headers:{Authorization:authorization,"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+      body:JSON.stringify({jsonrpc:"2.0",id:crypto.randomUUID(),method:"tools/call",params:{name:"list_tasks",
+        arguments:{filter:{state:"ALL"},pageSize:100,...(page?{pageToken:page}:{})}}}),signal:AbortSignal.timeout(20000)});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||j.error||j.result?.isError)throw Error("google_tasks_read_failed");
+    let result=j.result?.structuredContent;
+    if(!result){const value=j.result?.content?.find((x:any)=>x.type==="text")?.text;
+      try{result=JSON.parse(value)}catch{throw Error("google_tasks_read_failed")}}
+    for(const item of result.tasks||[]){
+      if(item.deleted)continue;
+      const marker=String(item.description||"").split("\n")[0].match(/^\[Hop-ID:([A-Za-z0-9_-]{1,100})\]$/);
+      if(!marker||!known.has(marker[1]))continue;
+      const id=marker[1];
+      if(seen.has(id))throw Error("duplicate_google_items");
+      seen.add(id);
+      const modified=Date.parse(item.lastModified||"");
+      if(!Number.isFinite(modified)||modified<=Date.parse(known.get(id).updated_at))continue;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(item.scheduledDate||""))continue;
+      changes.push({hop_id:id,title:item.title||"",note:String(item.description||"").split("\n").slice(1).join("\n"),
+        date:item.scheduledDate,time:/^\d{2}:\d{2}/.test(item.scheduledTime||"")?item.scheduledTime.slice(0,5):"",
+        completed:!!item.completed,modified:item.lastModified});
+    }
+    page=result.nextPageToken||"";
+  }while(page);
+  return json({changes});
+}
 // Server-owned Google sync; included in hop-google-api before the legacy API branch.
 async function syncItem(b:any,o:string,c:any,d:any,headers:Record<string,string>) {
   if (!c.calendar_id || !c.tasklist_id) return json({error:"references_required"},409);
@@ -128,6 +167,7 @@ const t=await token({grant_type:"refresh_token",refresh_token:await open(c.refre
 if(!t.access_token)throw Error("refresh failed");
 if(t.refresh_token){const {error:e}=await d.from("hop_google_connections").update({refresh_ciphertext:await seal(t.refresh_token,o),updated_at:new Date().toISOString()}).eq("owner_id",o).eq("updated_at",c.updated_at);if(e)throw e}
 const headers={Authorization:"Bearer "+t.access_token,"Content-Type":"application/json"};
+if(b.action==="pull")return pullTasks(o,c,d,headers.Authorization);
 const GC="https://www.googleapis.com/calendar/v3/",GT="https://tasks.googleapis.com/tasks/v1/";
 const part=(s:string)=>encodeURIComponent(s);
 const get=async(u:string)=>fetch(u,{headers,redirect:"error"});
