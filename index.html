@@ -294,7 +294,8 @@ async function gInit(force=false){
     if(!probe.calendar_access||!probe.tasklist_access)throw Error('Collections Google inaccessibles');
     gOwner=owner;gAccount=check.email;gReady=true;
     gMessage='Connecté : '+gAccount;
-    const pending=tasks.filter(t=>t.needsGoogleSync&&googleType(t)==='task'&&t.date).map(t=>t.id);
+    const linked=new Set((await gCall('hop-google-api',{action:'links'})).ids.map(String));
+    const pending=tasks.filter(t=>t.needsGoogleSync&&googleType(t)==='task'&&t.date&&!linked.has(String(t.id))).map(t=>t.id);
     if(pending.length){const key='hop-import-sync:'+owner+':'+pending.join(',');
       if(localStorage.getItem(key)!=='done')gEnqueue(pending).then(ok=>{if(ok)localStorage.setItem(key,'done')});}
   }catch(e){if(hopUser?.id===owner){gReady=false;gMessage='Google : '+e.message}}
@@ -327,8 +328,9 @@ async function gSync(id){
   const type=t&&t.status!=='Annulée'?googleType(t):'none';
   if(type!=='none'&&!t.date)throw Error('Date prévue nécessaire');
   const result=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,
+    schedule_time:type==='task'?(t.time||''):null,
     body:type==='none'?null:gPayload(t,type)});
-  if(result.retry){const again=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,body:gPayload(t,type)});if(again.state!=='synced')throw Error('Synchronisation incomplète')}
+  if(result.retry){const again=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,schedule_time:type==='task'?(t.time||''):null,body:gPayload(t,type)});if(again.state!=='synced')throw Error('Synchronisation incomplète')}
 }
 function gEnqueue(ids){
   if(!gConnected())return Promise.resolve(false);
