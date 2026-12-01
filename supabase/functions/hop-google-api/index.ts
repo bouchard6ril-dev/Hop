@@ -20,6 +20,33 @@ async function token(params:Record<string,string>){const r=await fetch("https://
 // Only import changes made after Hop! last wrote the linked Google task.
 async function pullTasks(o:string,c:any,d:any,authorization:string){
   if(!c.tasklist_id)return json({error:"references_required"},409);
+  // Import unlinked tasks from the dedicated Hop! Google list. The database
+  // transaction records the Google ID before any device receives the task.
+  let restPage="";
+  do{
+    const url="https://tasks.googleapis.com/tasks/v1/lists/"+encodeURIComponent(c.tasklist_id)+
+      "/tasks?maxResults=100&showCompleted=false&showHidden=false&showDeleted=false"+
+      (restPage?"&pageToken="+encodeURIComponent(restPage):"");
+    const response=await fetch(url,{headers:{Authorization:authorization},redirect:"error",signal:AbortSignal.timeout(20000)});
+    if(!response.ok)throw Error("google_tasks_read_failed");
+    const data=await response.json();
+    for(const item of data.items||[]){
+      if(!item.id||!item.title||!item.due||item.parent||item.notes?.startsWith("[Hop-ID:"))continue;
+      const title=String(item.title),separator=title.indexOf(" : ");
+      const task={org:separator<0?"":title.slice(0,separator),name:separator<0?title:title.slice(separator+3),
+        status:"À faire",date:String(item.due).slice(0,10),time:"",due:"",follow:"",note:String(item.notes||""),
+        dep:0,priority:false,calendarType:"task",calendar:true,subtasks:[],attachments:[]};
+      const {data:id,error:importError}=await d.rpc("hop_import_google_task",{p_owner:o,p_google_id:item.id,p_task:task});
+      if(importError)throw importError;
+      const marker="[Hop-ID:"+id+"]";
+      const notes=marker+(item.notes?"\n"+item.notes:"");
+      const patched=await fetch(url.split("?")[0]+"/"+encodeURIComponent(item.id),{method:"PATCH",
+        headers:{Authorization:authorization,"Content-Type":"application/json"},body:JSON.stringify({notes}),
+        redirect:"error",signal:AbortSignal.timeout(20000)});
+      if(!patched.ok)throw Error("google_task_link_failed");
+    }
+    restPage=data.nextPageToken||"";
+  }while(restPage);
   const {data:links,error}=await d.from("hop_google_items")
     .select("hop_id,updated_at").eq("owner_id",o).eq("google_type","task")
     .eq("state","idle").not("google_id","is",null);
