@@ -18,6 +18,7 @@ let index=0;
 const context={crypto,Date,JSON,Number,Set,Map,Error,AbortSignal,
   json:(body,status=200)=>({body,status}),
   fetch:async(_url,{body})=>{
+    if(_url.startsWith('https://tasks.googleapis.com/'))return {ok:true,json:async()=>({items:[]})};
     const args=JSON.parse(body).params.arguments;
     assert.equal(args.pageToken,index?'next':undefined);
     return {ok:true,json:async()=>({result:{structuredContent:pages[index++]}})};
