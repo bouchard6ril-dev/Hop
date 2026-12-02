@@ -327,10 +327,19 @@ async function gSync(id){
   const t=tasks.find(x=>String(x.id)===String(id));
   const type=t&&t.status!=='Annulée'?googleType(t):'none';
   if(type!=='none'&&!t.date)throw Error('Date prévue nécessaire');
-  const result=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,
+  const send=async body=>{
+    for(let attempt=0;;attempt++){
+      try{return await gCall('hop-google-api',body)}
+      catch(e){
+        if(attempt>=2||!(/Load failed|Failed to fetch|NetworkError|sync_in_progress/i).test(e.message))throw e;
+        await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));
+      }
+    }
+  };
+  const result=await send({action:'sync',hop_id:String(id),type,
     schedule_time:type==='task'?(t.time||''):null,
     body:type==='none'?null:gPayload(t,type)});
-  if(result.retry){const again=await gCall('hop-google-api',{action:'sync',hop_id:String(id),type,schedule_time:type==='task'?(t.time||''):null,body:gPayload(t,type)});if(again.state!=='synced')throw Error('Synchronisation incomplète')}
+  if(result.retry){const again=await send({action:'sync',hop_id:String(id),type,schedule_time:type==='task'?(t.time||''):null,body:gPayload(t,type)});if(again.state!=='synced')throw Error('Synchronisation incomplète')}
 }
 function gEnqueue(ids){
   if(!gConnected())return Promise.resolve(false);
@@ -345,10 +354,10 @@ function gEnqueue(ids){
   }).catch(e=>{gMessage=e.message;gRefresh();return false});
   return gQueue;
 }
-let gTimeRepairBusy=false;
+let gTimeRepairBusy=false,gTimeRepairNext=0;
 async function gRepairTimes(){
-  if(!gConnected()||gTimeRepairBusy)return;
-  const owner=gOwner,key='hop-google-time-repair-v1:'+owner;
+  if(!gConnected()||gTimeRepairBusy||document.hidden||Date.now()<gTimeRepairNext)return;
+  const owner=gOwner,key='hop-google-time-repair-v2:'+owner;
   if(localStorage.getItem(key)==='done')return;
   gTimeRepairBusy=true;
   try{
@@ -356,10 +365,20 @@ async function gRepairTimes(){
     if(!gConnected()||gOwner!==owner)return;
     const linked=new Set(ids.map(String));
     const repair=tasks.filter(t=>googleType(t)==='task'&&t.date&&t.time&&linked.has(String(t.id))).map(t=>t.id);
-    if(!repair.length){localStorage.setItem(key,'done');return}
-    gMessage='Rattrapage des horaires Google en cours · '+repair.length+' tâches';gRefresh();
-    if(await gEnqueue(repair))localStorage.setItem(key,'done');
-  }catch(e){gMessage='Rattrapage Google à vérifier : '+e.message;gRefresh()}
+    let completed={};try{completed=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+    if(!completed||typeof completed!=='object')completed={};
+    for(const id of repair){
+      if(!gConnected()||gOwner!==owner||document.hidden)return;
+      const t=tasks.find(x=>String(x.id)===String(id));if(!t)continue;
+      const fingerprint=t.date+'T'+t.time;
+      if(completed[id]===fingerprint)continue;
+      gMessage='Rattrapage Google · '+Object.keys(completed).length+'/'+repair.length;gRefresh();
+      if(!await gEnqueue([id])){gTimeRepairNext=Date.now()+15000;return}
+      completed[id]=fingerprint;
+      localStorage.setItem(key,JSON.stringify(completed));
+    }
+    localStorage.setItem(key,'done');gMessage='Horaires Google rattrapés · '+gAccount;gRefresh();
+  }catch(e){gTimeRepairNext=Date.now()+15000;gMessage='Rattrapage Google à vérifier : '+e.message;gRefresh()}
   finally{gTimeRepairBusy=false}
 }
 function gChanged(before){
@@ -1821,4 +1840,4 @@ document.addEventListener('visibilitychange', () => {
 
   hopRetry.onclick=hopInitAuth;
 hopInitAuth();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateAlerts()});</script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Hop PWA:',e));}</script><script>document.addEventListener("gesturestart",e=>{if(e.cancelable)e.preventDefault()},{passive:false});document.addEventListener("gesturechange",e=>{if(e.cancelable)e.preventDefault()},{passive:false});document.addEventListener("touchmove",e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});</script></body></html>
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateAlerts();gRepairTimes()}});window.addEventListener('online',()=>{gTimeRepairNext=0;gRepairTimes()});</script><script>if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Hop PWA:',e));}</script><script>document.addEventListener("gesturestart",e=>{if(e.cancelable)e.preventDefault()},{passive:false});document.addEventListener("gesturechange",e=>{if(e.cancelable)e.preventDefault()},{passive:false});document.addEventListener("touchmove",e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});</script></body></html>
