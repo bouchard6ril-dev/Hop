@@ -94,6 +94,8 @@ async function syncItem(b:any,o:string,c:any,d:any,headers:Record<string,string>
   const body=b.body;
   if(type==="event" && (body.extendedProperties?.private?.hopId!==id || !String(body.description||"").startsWith(marker)))return json({error:"invalid_marker"},400);
   if(type==="task" && !String(body.notes||"").startsWith(marker))return json({error:"invalid_marker"},400);
+  const scheduleTime=type==="task"?(b.schedule_time??""):null;
+  if(type==="task" && scheduleTime!=="" && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(scheduleTime||""))return json({error:"invalid_schedule_time"},400);
   const reqId=crypto.randomUUID(), op=type==="none"?"remove":"sync";
   const {data:claim,error:claimError}=await d.rpc("hop_claim_google_item",{p_owner:o,p_hop_id:id,p_request:reqId,p_operation:op});
   if(claimError)throw claimError;
@@ -120,6 +122,35 @@ async function syncItem(b:any,o:string,c:any,d:any,headers:Record<string,string>
       page=j.nextPageToken||"";
     }while(page);
     return found[0]||null;
+  };
+  // The REST Tasks API discards the time in `due`. Resolve the separate MCP
+  // task ID by our marker, then update the scheduled time on that same task.
+  const setTaskTime=async()=>{
+    let page="",matchesByMarker:any[]=[];
+    do{
+      const r=await fetch("https://tasksmcp.googleapis.com/mcp/v1",{method:"POST",redirect:"error",
+        headers:{Authorization:headers.Authorization,"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+        body:JSON.stringify({jsonrpc:"2.0",id:crypto.randomUUID(),method:"tools/call",params:{name:"list_tasks",
+          arguments:{filter:{state:"ALL"},pageSize:100,...(page?{pageToken:page}:{})}}}),
+        signal:AbortSignal.timeout(20000)});
+      const j=await r.json().catch(()=>null);
+      if(!r.ok||!j||j.error||j.result?.isError)throw Error("google_tasks_mcp_read_failed");
+      let data=j.result?.structuredContent;
+      if(!data){try{data=JSON.parse(j.result?.content?.find((x:any)=>x.type==="text")?.text||"")}catch{throw Error("google_tasks_mcp_read_failed")}}
+      matchesByMarker.push(...(data.tasks||[]).filter((x:any)=>!x.deleted&&String(x.description||"").split("\n")[0]===marker));
+      if(matchesByMarker.length>1)throw Error("duplicate_google_items");
+      page=data.nextPageToken||"";
+    }while(page);
+    if(matchesByMarker.length!==1)throw Error("google_tasks_mcp_link_missing");
+    const date=String(body.due||"").slice(0,10);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error("invalid_schedule_date");
+    const r=await fetch("https://tasksmcp.googleapis.com/mcp/v1",{method:"POST",redirect:"error",
+      headers:{Authorization:headers.Authorization,"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+      body:JSON.stringify({jsonrpc:"2.0",id:crypto.randomUUID(),method:"tools/call",params:{name:"update_task",
+        arguments:{taskId:matchesByMarker[0].id,scheduledDate:date,scheduledTime:scheduleTime?`${scheduleTime}:00`:"",timeZone:"Europe/Paris"}}}),
+      signal:AbortSignal.timeout(20000)});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||j.error||j.result?.isError)throw Error("google_tasks_mcp_update_failed");
   };
   const finish=async(kind:string|null,gid:string|null,state="idle")=>{
     const {data:saved,error}=await d.from("hop_google_items")
@@ -152,6 +183,7 @@ async function syncItem(b:any,o:string,c:any,d:any,headers:Record<string,string>
     if(existing){
       const r=await gfetch(urls[type]+"/"+encodeURIComponent(gid!),"PATCH",body);
       if(!r.ok)throw Error("google_patch_failed");
+      if(type==="task")await setTaskTime();
       await finish(type,gid);return json({state:"synced",type,id:gid});
     }
     if(type==="task"&&claim.previous_state!=="idle"){
@@ -170,6 +202,7 @@ async function syncItem(b:any,o:string,c:any,d:any,headers:Record<string,string>
     if(!r.ok)throw Error("google_create_failed");
     const made=await r.json();
     if(!made.id||!matches(type,made))throw Error("google_create_unconfirmed");
+    if(type==="task")await setTaskTime();
     await finish(type,made.id);return json({state:"synced",type,id:made.id});
   }catch(e){
     // Keep reservation for reconciliation; never repeat an uncertain Tasks POST.
