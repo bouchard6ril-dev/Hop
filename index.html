@@ -345,6 +345,23 @@ function gEnqueue(ids){
   }).catch(e=>{gMessage=e.message;gRefresh();return false});
   return gQueue;
 }
+let gTimeRepairBusy=false;
+async function gRepairTimes(){
+  if(!gConnected()||gTimeRepairBusy)return;
+  const owner=gOwner,key='hop-google-time-repair-v1:'+owner;
+  if(localStorage.getItem(key)==='done')return;
+  gTimeRepairBusy=true;
+  try{
+    const {ids}=await gCall('hop-google-api',{action:'links'});
+    if(!gConnected()||gOwner!==owner)return;
+    const linked=new Set(ids.map(String));
+    const repair=tasks.filter(t=>googleType(t)==='task'&&t.date&&t.time&&linked.has(String(t.id))).map(t=>t.id);
+    if(!repair.length){localStorage.setItem(key,'done');return}
+    gMessage='Rattrapage des horaires Google en cours · '+repair.length+' tâches';gRefresh();
+    if(await gEnqueue(repair))localStorage.setItem(key,'done');
+  }catch(e){gMessage='Rattrapage Google à vérifier : '+e.message;gRefresh()}
+  finally{gTimeRepairBusy=false}
+}
 function gChanged(before){
   if(!gConnected())return;
   const old=new Map(before.map(t=>[String(t.id),JSON.stringify(t)]));
@@ -661,7 +678,7 @@ async function syncHop() {
     syncStatus('⚠ Non synchronisé', '#C52D3C');
   } finally {
     syncBusy = false;
-    if(syncReady && hopUser?.id===syncOwner)queueMicrotask(async()=>{await gInit();await gPull()});
+    if(syncReady && hopUser?.id===syncOwner)queueMicrotask(async()=>{await gInit();await gPull();await gRepairTimes()});
   }
 }
 
