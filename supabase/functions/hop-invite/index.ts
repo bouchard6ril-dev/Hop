@@ -44,14 +44,32 @@ Deno.serve(async (request: Request) => {
       }
       return reply({ sent: true });
     }
-    const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
+    let linkType: "invite" | "recovery" = "invite";
+    let { data, error } = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
+    if (error?.code === "email_exists") {
+      // The first invite is consumed on verification, even when password setup did not finish.
+      // Only offer account activation again for an account that was originally invited.
+      let invited = false;
+      for (let page = 1; page <= 100; page++) {
+        const { data: users, error: listError } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+        if (listError) throw listError;
+        const existing = users.users.find(user => user.email?.toLowerCase() === email);
+        if (existing) { invited = !!existing.invited_at; break; }
+        if (users.users.length < 1000) break;
+      }
+      if (!invited) return reply({ error: "existing_account" }, 409);
+      linkType = "recovery";
+      ({ data, error } = await admin.auth.admin.generateLink({ type: "recovery", email, options: { redirectTo } }));
+    }
     if (error) {
-      // Avoid disclosing whether an address already has an account.
       console.error("Hop invitation failed:", error.code || error.message);
       return reply({ error: "invite_failed" }, 400);
     }
-    if (!data?.properties?.action_link) throw Error("invite_link_missing");
-    return reply({ link: data.properties.action_link });
+    const tokenHash = data?.properties?.hashed_token;
+    if (!tokenHash) throw Error("invite_token_missing");
+    // A fragment stays out of HTTP requests. The invitee explicitly verifies it on invite.html.
+    const link = redirectTo + "#token_hash=" + encodeURIComponent(tokenHash) + "&type=" + linkType;
+    return reply({ link, renewed: linkType === "recovery" });
   } catch (error) {
     console.error("Hop invitation error:", error);
     return reply({ error: "server_error" }, 500);
