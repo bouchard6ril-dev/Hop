@@ -1,54 +1,56 @@
 <!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invitation · Hop !</title><link rel="icon" href="./icon.svg" type="image/svg+xml"><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#FFF8ED;color:#24333A;font:16px system-ui,sans-serif}main{width:min(100%,420px);padding:30px;background:white;border:1px solid #e4e6df;border-radius:24px;box-shadow:0 12px 48px #1e56751a}img{display:block;width:145px;margin:0 auto 22px}h1{color:#1E5675}form{display:grid;gap:14px}form[hidden]{display:none}label{display:grid;gap:6px}input{width:100%;padding:12px;border:1px solid #aebfbe;border-radius:10px;font:inherit}button{background:#087f85;color:white;padding:12px;border:0;border-radius:12px;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.5}a{color:#087f85}#status{color:#1E5675}
-</style><main><img src="./icon.svg" alt="Hop !"><h1>Bienvenue dans Hop !</h1><p>Choisis ton mot de passe pour activer ton espace personnel.</p><button id="verify" type="button" hidden>Activer mon invitation</button><form id="setup" hidden><label>Mot de passe<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><label>Confirmer le mot de passe<input name="confirm" type="password" minlength="12" autocomplete="new-password" required></label><button type="submit">Activer mon compte</button></form><p id="status" role="status">Vérification de l’invitation…</p><p><a href="./">Retour à Hop !</a></p></main><script type="module">
-const status=document.getElementById('status'),form=document.getElementById('setup'),verify=document.getElementById('verify');
+</style><main><img src="./icon.svg" alt="Hop !"><h1>Bienvenue dans Hop !</h1><p>Choisis ton mot de passe pour activer ton espace personnel.</p><form id="setup" hidden><label>Mot de passe<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><label>Confirmer le mot de passe<input name="confirm" type="password" minlength="12" autocomplete="new-password" required></label><button type="submit">Activer mon compte</button></form><p id="status" role="status">Vérification de l’invitation…</p><p id="back" hidden><a href="./">Retour à Hop !</a></p></main><script type="module">
+const status=document.getElementById('status');
+const form=document.getElementById('setup');
+const back=document.getElementById('back');
 const params=new URLSearchParams(location.hash.slice(1));
-const tokenHash=params.get('token_hash'),type=params.get('type');
-const legacy=params;
-const legacyInvite=legacy.get('type')==='invite' && !!legacy.get('access_token');
-const validType=type==='invite'||type==='recovery';
-if(!((tokenHash&&validType)||legacyInvite)){
-  status.textContent='Ouvre le lien reçu pour activer ton compte. Si tu as déjà utilisé ce lien, demande-en un nouveau.';
+const tokenHash=params.get('token_hash');
+const type=params.get('type');
+const legacyInvite=type==='invite' && !!params.get('access_token');
+
+if(!tokenHash && !legacyInvite){
+  status.textContent='Ce lien est absent ou déjà utilisé. Demande à la personne qui t’invite un nouveau lien.';
+  back.hidden=false;
+}else if(tokenHash && type!=='invite' && type!=='recovery'){
+  status.textContent='Ce lien est invalide. Demande un nouveau lien d’invitation.';
+  back.hidden=false;
 }else{
-  // Never apply an invitation to another account that is already signed in on this device.
-  verify.hidden=false;
-  status.textContent='Ce lien est personnel et à usage unique. Appuie sur le bouton pour choisir ton mot de passe.';
-  verify.onclick=async()=>{
-    verify.disabled=true;status.textContent='Vérification de l’invitation…';
-    try{
-      localStorage.removeItem('hop-auth-v1');
-      const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
-      const client=createClient('https://xtxefuqzkiwujiodlepy.supabase.co','sb_publishable_jTGU-EJaHJB-It2kivWzHA_Xa19XxHh',{
-        auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:legacyInvite,storageKey:'hop-auth-v1'}
-      });
-      const {data,error}=tokenHash
-        ? await client.auth.verifyOtp({token_hash:tokenHash,type})
-        : await client.auth.getSession();
-      if(error||!data?.session)throw Error('expired');
-      const {data:{user},error:userError}=await client.auth.getUser();
-      if(userError||!user||user.id!==data.session.user.id)throw Error('expired');
-      // Remove the token from browser history after verification.
-      history.replaceState(null,'',location.pathname);
-      verify.hidden=true;form.hidden=false;
-      status.textContent='Invitation vérifiée. Choisis maintenant ton mot de passe.';
-      form.onsubmit=async event=>{
-        event.preventDefault();
-        if(form.elements.password.value!==form.elements.confirm.value){
-          status.textContent='Les mots de passe ne correspondent pas.';return;
-        }
-        const button=form.querySelector('button');button.disabled=true;status.textContent='Activation en cours…';
-        const {error:saveError}=await client.auth.updateUser({password:form.elements.password.value});
-        form.elements.password.value='';form.elements.confirm.value='';
-        if(saveError){
-          status.textContent='Activation impossible. Choisis un autre mot de passe ou demande un nouveau lien.';
-          button.disabled=false;return;
-        }
-        status.textContent='Compte activé. Ouverture de Hop !…';location.replace('./');
-      };
-    }catch(error){
-      status.textContent='Ce lien a expiré ou a déjà été utilisé. Demande un nouveau lien d’activation.';
-      verify.hidden=true;
-    }
-  };
+  try{
+    // The activation link signs in only the invited account, even on a shared device.
+    localStorage.removeItem('hop-auth-v1');
+    const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
+    const client=createClient('https://xtxefuqzkiwujiodlepy.supabase.co','sb_publishable_jTGU-EJaHJB-It2kivWzHA_Xa19XxHh',{
+      auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:legacyInvite,storageKey:'hop-auth-v1'}
+    });
+    const {data,error}=tokenHash
+      ? await client.auth.verifyOtp({token_hash:tokenHash,type})
+      : await client.auth.getSession();
+    if(error||!data?.session)throw Error('expired');
+    history.replaceState(null,'',location.pathname);
+    form.hidden=false;
+    status.textContent='Choisis ton mot de passe, puis appuie sur « Activer mon compte ».';
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(form.elements.password.value!==form.elements.confirm.value){
+        status.textContent='Les mots de passe ne correspondent pas.';return;
+      }
+      const button=form.querySelector('button');
+      button.disabled=true;status.textContent='Activation en cours…';
+      const {error:saveError}=await client.auth.updateUser({password:form.elements.password.value});
+      if(saveError){
+        status.textContent='Activation impossible : '+saveError.message;
+        button.disabled=false;return;
+      }
+      form.elements.password.value='';form.elements.confirm.value='';
+      status.textContent='Compte activé. Ouverture de Hop !…';
+      location.replace('./');
+    };
+  }catch(error){
+    status.textContent=error?.message==='expired'
+      ? 'Ce lien a expiré ou a déjà été utilisé. Demande un nouveau lien d’invitation.'
+      : 'Connexion impossible. Vérifie Internet et rouvre ce lien.';
+    back.hidden=false;
+  }
 }
 </script></html>
