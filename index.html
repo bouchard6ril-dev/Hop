@@ -231,6 +231,7 @@ const orgDefaults=[{"name": "CPAM", "icon": "🏥", "domain": "ameli.fr"}, {"nam
 .map(o=>({name:o.name,icon:o.icon,domain:o.domain||'',image:o.image||presetImages[o.name]||''}));
 function mergeOrgLists(user, defaults){const map=new Map();for(const o of user||[]){if(!o||!o.name)continue;map.set(normOrg(o.name),{name:o.name.trim(),icon:o.icon||'📌',domain:o.domain||'',image:o.image||''})}for(const o of defaults||[]){if(!o||!o.name)continue;map.set(normOrg(o.name),{name:o.name.trim(),icon:o.icon||'📌',domain:o.domain||'',image:o.image||''})}return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,'fr'))}
 let orgs=structuredClone(orgDefaults)
+let hopCanInvite=false;
 let sharedOrgs=null,sharedRevision=null;
 const HOP_MAIN_OWNER='aac31292-c51f-4997-aad6-7f6c2f4c39aa';
 function visibleOrgs(){
@@ -471,7 +472,7 @@ function gBind(){
 setTheme(theme);render();updateAlerts();setInterval(updateAlerts,15000);
 const HOP_URL='https://xtxefuqzkiwujiodlepy.supabase.co';
 const HOP_KEY='sb_publishable_jTGU-EJaHJB-It2kivWzHA_Xa19XxHh';
-let hopClient=null,hopUser=null,hopCanInvite=false,hopEmailEnabled=false;
+let hopClient=null,hopUser=null,hopEmailEnabled=false;
 async function hopInviteRequest(body){
   const owner=hopUser?.id;
   const {data:{session}}=await hopClient.auth.getSession();
