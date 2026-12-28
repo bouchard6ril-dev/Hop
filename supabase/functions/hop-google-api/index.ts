@@ -231,6 +231,35 @@ if(b.action==="pull")return pullTasks(o,c,d,headers.Authorization);
 const GC="https://www.googleapis.com/calendar/v3/",GT="https://tasks.googleapis.com/tasks/v1/";
 const part=(s:string)=>encodeURIComponent(s);
 const get=async(u:string)=>fetch(u,{headers,redirect:"error"});
+if(b.action==="prepare"){
+  if(!c.calendar_id){
+    const response=await fetch(GC+"calendars",{method:"POST",headers,redirect:"error",
+      body:JSON.stringify({summary:"Hop !",timeZone:"Europe/Paris"}),signal:AbortSignal.timeout(20000)});
+    if(!response.ok)return json({error:"calendar_create_failed"},502);
+    const created=await response.json();
+    if(!created.id)throw Error("calendar_id_missing");
+    const {data:saved,error:e}=await d.from("hop_google_connections")
+      .update({calendar_id:created.id,updated_at:new Date().toISOString()})
+      .eq("owner_id",o).is("calendar_id",null).select("calendar_id").maybeSingle();
+    if(e)throw e;
+    if(!saved)return json({error:"calendar_binding_conflict"},409);
+    c.calendar_id=saved.calendar_id;
+  }
+  if(!c.tasklist_id){
+    const response=await fetch(GT+"users/@me/lists",{method:"POST",headers,redirect:"error",
+      body:JSON.stringify({title:"Hop !"}),signal:AbortSignal.timeout(20000)});
+    if(!response.ok)return json({error:"tasklist_create_failed"},502);
+    const created=await response.json();
+    if(!created.id)throw Error("tasklist_id_missing");
+    const {data:saved,error:e}=await d.from("hop_google_connections")
+      .update({tasklist_id:created.id,updated_at:new Date().toISOString()})
+      .eq("owner_id",o).is("tasklist_id",null).select("tasklist_id").maybeSingle();
+    if(e)throw e;
+    if(!saved)return json({error:"tasklist_binding_conflict"},409);
+    c.tasklist_id=saved.tasklist_id;
+  }
+  return json({calendar_id:c.calendar_id,tasklist_id:c.tasklist_id});
+}
 if(b.action==="probe"){
 if(!c.calendar_id||!c.tasklist_id)return json({error:"references_required"},409);
 const [a,z]=await Promise.all([get(GC+"calendars/"+part(c.calendar_id)+"/events?maxResults=1"),get(GT+"lists/"+part(c.tasklist_id)+"/tasks?maxResults=1")]);
