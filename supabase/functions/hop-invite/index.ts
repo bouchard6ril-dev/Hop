@@ -36,12 +36,20 @@ Deno.serve(async (request: Request) => {
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === identity.user.email?.toLowerCase()) {
       return reply({ error: "invalid_email" }, 400);
     }
+    const grantCatalog = async (memberId: string) => {
+      const { error } = await admin.from("hop_catalog_members").upsert({
+        owner_id: identity.user.id, member_id: memberId,
+      }, { onConflict: "owner_id,member_id" });
+      if (error) throw error;
+    };
     if (emailEnabled) {
-      const { error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
+      const { data: invited, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
       if (error) {
         console.error("Hop email invitation failed:", error.code || error.message);
         return reply({ error: "email_delivery_failed" }, 502);
       }
+      if (!invited?.user?.id) throw Error("invite_user_missing");
+      await grantCatalog(invited.user.id);
       return reply({ sent: true });
     }
     let linkType: "invite" | "recovery" = "invite";
@@ -65,6 +73,8 @@ Deno.serve(async (request: Request) => {
       console.error("Hop invitation failed:", error.code || error.message);
       return reply({ error: "invite_failed" }, 400);
     }
+    if (!data?.user?.id) throw Error("invite_user_missing");
+    await grantCatalog(data.user.id);
     const tokenHash = data?.properties?.hashed_token;
     if (!tokenHash) throw Error("invite_token_missing");
     // A fragment stays out of HTTP requests. The invitee explicitly verifies it on invite.html.
