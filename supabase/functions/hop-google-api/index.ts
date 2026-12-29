@@ -83,6 +83,44 @@ async function pullTasks(o:string,c:any,d:any,authorization:string){
   }while(page);
   return json({changes});
 }
+// Pull edits from the dedicated app-owned calendar. A deleted event never deletes its Hop.
+async function pullEvents(o:string,c:any,d:any,authorization:string){
+  if(!c.calendar_id)return [];
+  const {data:links,error}=await d.from("hop_google_items")
+    .select("hop_id,google_id,updated_at").eq("owner_id",o).eq("google_type","event")
+    .eq("state","idle").not("google_id","is",null);
+  if(error)throw error;
+  if(!links?.length)return [];
+  const known=new Map(links.map((x:any)=>[String(x.google_id),x]));
+  const changes:any[]=[],seen=new Set<string>();
+  let page="";
+  do{
+    const url="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(c.calendar_id)+
+      "/events?maxResults=250&showDeleted=true"+(page?"&pageToken="+encodeURIComponent(page):"");
+    const response=await fetch(url,{headers:{Authorization:authorization},redirect:"error",signal:AbortSignal.timeout(20000)});
+    if(!response.ok)throw Error("google_calendar_read_failed");
+    const result=await response.json();
+    for(const item of result.items||[]){
+      const link=known.get(String(item.id||""));
+      if(!link||item.status==="cancelled")continue;
+      if(seen.has(item.id))throw Error("duplicate_google_items");
+      seen.add(item.id);
+      if(item.extendedProperties?.private?.hopId &&
+         String(item.extendedProperties.private.hopId)!==String(link.hop_id))continue;
+      const modified=Date.parse(item.updated||"");
+      if(!Number.isFinite(modified)||modified<=Date.parse(link.updated_at))continue;
+      const allDay=typeof item.start?.date==="string";
+      const start=allDay?item.start.date:item.start?.dateTime;
+      if(typeof start!=="string"||!String(item.summary||"").trim())continue;
+      if(allDay?!/^\d{4}-\d{2}-\d{2}$/.test(start):!Number.isFinite(Date.parse(start)))continue;
+      const note=String(item.description||"").replace(/^\[Hop-ID:[A-Za-z0-9_-]{1,100}\](?:\r?\n)?/,"");
+      changes.push({kind:"event",hop_id:String(link.hop_id),title:item.summary,
+        note,start,allDay,modified:item.updated});
+    }
+    page=result.nextPageToken||"";
+  }while(page);
+  return changes;
+}
 // Server-owned Google sync; included in hop-google-api before the legacy API branch.
 async function syncItem(b:any,o:string,c:any,d:any,headers:Record<string,string>) {
   if (!c.calendar_id || !c.tasklist_id) return json({error:"references_required"},409);
@@ -227,7 +265,13 @@ const t=await token({grant_type:"refresh_token",refresh_token:await open(c.refre
 if(!t.access_token)throw Error("refresh failed");
 if(t.refresh_token){const {error:e}=await d.from("hop_google_connections").update({refresh_ciphertext:await seal(t.refresh_token,o),updated_at:new Date().toISOString()}).eq("owner_id",o).eq("updated_at",c.updated_at);if(e)throw e}
 const headers={Authorization:"Bearer "+t.access_token,"Content-Type":"application/json"};
-if(b.action==="pull")return pullTasks(o,c,d,headers.Authorization);
+if(b.action==="pull"){
+  const tasksResponse=await pullTasks(o,c,d,headers.Authorization);
+  if(!tasksResponse.ok)return tasksResponse;
+  const tasksResult=await tasksResponse.json();
+  const events=await pullEvents(o,c,d,headers.Authorization);
+  return json({changes:[...(tasksResult.changes||[]),...events]});
+}
 const GC="https://www.googleapis.com/calendar/v3/",GT="https://tasks.googleapis.com/tasks/v1/";
 const part=(s:string)=>encodeURIComponent(s);
 const get=async(u:string)=>fetch(u,{headers,redirect:"error"});
