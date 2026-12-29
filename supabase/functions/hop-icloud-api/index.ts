@@ -61,6 +61,16 @@ Deno.serve(async req=>{
       const appleId=String(body.apple_id||"").trim().toLowerCase(),password=String(body.password||"").trim();
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appleId)||password.length<8||password.length>128)return json({error:"invalid_credentials"},400);
       if(connection&&connection.apple_id!==appleId)return json({error:"disconnect_first"},409);
+      const {data:attempt,error:attemptError}=await d.from("hop_icloud_auth_attempts")
+        .select("attempts,window_started").eq("owner_id",owner).maybeSingle();
+      if(attemptError)throw attemptError;
+      const active=attempt&&Date.now()-Date.parse(attempt.window_started)<600000;
+      if(active&&attempt.attempts>=5)return json({error:"too_many_attempts"},429);
+      const {error:rateError}=await d.from("hop_icloud_auth_attempts").upsert({
+        owner_id:owner,window_started:active?attempt.window_started:new Date().toISOString(),
+        attempts:active?attempt.attempts+1:1
+      },{onConflict:"owner_id"});
+      if(rateError)throw rateError;
       let calendars:any[];
       try{({calendars}=await dav(appleId,password))}catch{return json({error:"icloud_login_failed"},401)}
       const choices=calendars.filter(c=>String(c.displayName||"").trim()==="Hop !");
@@ -68,6 +78,7 @@ Deno.serve(async req=>{
       const url=validUrl(choices[0].url);
       const {error}=await d.from("hop_icloud_connections").upsert({owner_id:owner,apple_id:appleId,password_ciphertext:await seal(password,owner),calendar_url:url,updated_at:new Date().toISOString()},{onConflict:"owner_id"});
       if(error)throw error;
+      await d.from("hop_icloud_auth_attempts").delete().eq("owner_id",owner);
       return json({connected:true,apple_id:appleId});
     }
     if(action==="disconnect"){
@@ -90,7 +101,7 @@ Deno.serve(async req=>{
       if(linkError)throw linkError;
       const objectUrl=validUrl(new URL("hop-"+id+".ics",calendar.url.endsWith("/")?calendar.url:calendar.url+"/").href);
       if(!objectUrl.startsWith(validUrl(calendar.url)))throw Error("invalid_object_url");
-      const auth="Basic "+btoa(unescape(encodeURIComponent(connection.apple_id+":"+password)));
+      const auth="Basic "+btoa(String.fromCharCode(...enc.encode(connection.apple_id+":"+password)));
       const get=()=>fetch(objectUrl,{headers:{Authorization:auth},redirect:"error",signal:AbortSignal.timeout(20000)});
       const current=await get();
       if(action==="remove"||body.type==="none"){
@@ -146,5 +157,5 @@ Deno.serve(async req=>{
       return json({acknowledged:!!data});
     }
     return json({error:"unsupported_action"},400);
-  }catch(error){console.error("Hop iCloud error:",error instanceof Error?error.message:"unknown");return json({error:"icloud_server_error"},500)}
+  }catch{console.error("Hop iCloud error");return json({error:"icloud_server_error"},500)}
 });
