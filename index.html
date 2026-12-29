@@ -527,6 +527,7 @@ function aBind(){
       aMessage=error.message==='calendar_missing'?'Crée un calendrier iCloud nommé « Hop ! », puis réessaie.':
         error.message==='multiple_hop_calendars'?'Plusieurs calendriers iCloud « Hop ! » existent : conserve-en un seul.':
         error.message==='icloud_login_failed'?'Connexion refusée : vérifie l’adresse Apple et le mot de passe spécifique.':
+        error.message==='too_many_attempts'?'Trop de tentatives. Réessaie dans dix minutes.':
         'Connexion iCloud à vérifier : '+error.message;
       $('#appleStatus').textContent=aMessage;button.disabled=false;
       form.elements.password.value='';
