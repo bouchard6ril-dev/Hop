@@ -137,10 +137,10 @@ Deno.serve(async req=>{
       if(error)throw error;
       if(!links?.length)return json({changes:[]});
       const objects=await client.fetchCalendarObjects({calendar,objectUrls:links.map((x:any)=>x.object_url)});
-      const byUrl=new Map(objects.map((x:any)=>[String(x.url),x]));
+      const byUrl=new Map(objects.map((x:any)=>[new URL(String(x.url),calendar.url).href,x]));
       const changes=[];
       for(const link of links){
-        const item:any=byUrl.get(link.object_url);
+        const item:any=byUrl.get(new URL(link.object_url).href);
         if(!item||!item.etag||item.etag===link.etag||!item.data)continue;
         const parsed=readEvent(item.data,owner,link.hop_id);
         if(!parsed.title.trim())continue;
