@@ -521,7 +521,8 @@ function aBind(){
     aMessage='Connexion iCloud en cours…';$('#appleStatus').textContent=aMessage;
     try{
       const result=await aCall({action:'connect',apple_id,password});
-      aOwner=hopUser.id;aReady=true;aEmail=result.apple_id;aMessage='iCloud connecté';aRefresh();
+      aOwner=hopUser.id;aReady=true;aEmail=result.apple_id;aMessage='iCloud connecté';
+      localStorage.removeItem('hop-icloud-backfill-v1:'+aOwner);aRefresh();
       aBackfill();
     }catch(error){
       aMessage=error.message==='calendar_missing'?'Crée un calendrier iCloud nommé « Hop ! », puis réessaie.':
@@ -539,7 +540,7 @@ function aBind(){
   };
   if($('#appleDisconnect'))$('#appleDisconnect').onclick=async()=>{
     if(!confirm('Déconnecter iCloud de Hop ! ? Les événements déjà présents dans Calendrier Apple sont conservés.'))return;
-    try{await aCall({action:'disconnect'});aReady=false;aEmail='';aMessage='iCloud non connecté';aRefresh()}
+    try{await aCall({action:'disconnect'});localStorage.removeItem('hop-icloud-backfill-v1:'+aOwner);aReady=false;aEmail='';aMessage='iCloud non connecté';aRefresh()}
     catch(e){aMessage='Déconnexion à vérifier : '+e.message;aRefresh()}
   };
 }
