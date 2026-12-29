@@ -458,12 +458,24 @@ async function gPull(force=false){
     let updated=false;
     for(const item of changes){
       const t=tasks.find(x=>String(x.id)===String(item.hop_id));
-      if(!t||googleType(t)!=='task'||t.status==='Annulée')continue;
-      const split=String(item.title).indexOf(' : ');
-      const org=split<0?'':item.title.slice(0,split),name=split<0?item.title:item.title.slice(split+3);
+      const type=item.kind==='event'?'event':'task';
+      if(!t||googleType(t)!==type||t.status==='Annulée')continue;
+      const title=type==='event'?String(item.title||'').replace(/^✓\s*/, ''):String(item.title||'');
+      const split=title.indexOf(' : ');
+      const org=split<0?'':title.slice(0,split),name=split<0?title:title.slice(split+3);
       if(!name.trim())continue;
-      const fields={org,name,note:item.note,date:item.date,time:item.time,
-        status:item.completed?'Terminée':t.status==='Terminée'?'À faire':t.status};
+      let fields;
+      if(type==='event'){
+        const when=item.allDay?null:new Date(item.start);
+        if(!item.allDay&&(!when||!Number.isFinite(when.getTime())))continue;
+        const date=item.allDay?item.start:dayKey(when);
+        const time=item.allDay?'':String(when.getHours()).padStart(2,'0')+':'+String(when.getMinutes()).padStart(2,'0');
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+        fields={org,name,note:item.note,date,time};
+      }else{
+        fields={org,name,note:item.note,date:item.date,time:item.time,
+          status:item.completed?'Terminée':t.status==='Terminée'?'À faire':t.status};
+      }
       for(const [key,value] of Object.entries(fields))if(t[key]!==value){t[key]=value;updated=true}
     }
     if(updated){
